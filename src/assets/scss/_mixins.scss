@@ -1,0 +1,53 @@
+// 通用 SCSS mixin（规范源 · 三端同步）
+
+@mixin flex-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+@mixin flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@mixin ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@mixin card {
+  background: $card-white;
+  border: 1px solid $border-color;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+}
+
+@mixin mini-only {
+  @media (max-width: 480px) {
+    @content;
+  }
+}
+
+@mixin desktop-only {
+  @media (min-width: 481px) {
+    @content;
+  }
+}
+
+@mixin focus-ring($color: $brand-purple) {
+  &:focus-visible {
+    outline: 2px solid rgba($color, .35);
+    outline-offset: 2px;
+  }
+}
+
+@mixin scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba($nav-dark, .18) transparent;
+  &::-webkit-scrollbar { width: 6px; height: 6px; }
+  &::-webkit-scrollbar-thumb { background: rgba($nav-dark, .18); border-radius: $radius-pill; }
+  &::-webkit-scrollbar-track { background: transparent; }
+}
