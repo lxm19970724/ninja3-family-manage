@@ -38,6 +38,7 @@ import {
   Divider,
   Segmented,
   Slider,
+  Transfer,
 } from 'ant-design-vue'
 
 const components = [
@@ -75,6 +76,7 @@ const components = [
   Divider,
   Segmented,
   Slider,
+  Transfer,
 ]
 
 /** 全局注册业务页面所需的 antd 组件 */

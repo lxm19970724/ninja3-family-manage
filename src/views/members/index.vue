@@ -1,0 +1,440 @@
+<script setup lang="ts">
+/** 成员管理（画板 03）：搜索筛选排序 + 任命/称号 + 导入差异确认 + 100 人上限 */
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { Select, Modal, message, Upload } from 'ant-design-vue'
+import PageHeader from '@/components/PageHeader.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import AvatarBubble from '@/components/AvatarBubble.vue'
+import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
+import AppointModal from '@/components/modal/AppointModal.vue'
+import { useDemo } from '@/stores/demo'
+import { appointableRoles, ROLE_LABEL, useSession } from '@/stores/session'
+import { MEMBER_LIMIT } from '@/constants'
+import { appointMember, fetchRoleLimits, importMembersDiff, transferLeader } from '@/services/members'
+import type { RoleLimitItem } from '@/api/members'
+import { parseMemberExcel, parseUidSheet, mergeByUid, computeDiff, type ExcelMemberRow, type ImportDiff, type MemberChangeMark } from '@/api/excelMembers'
+import { displayName } from '@/utils/displayName'
+import { loadMemberMarks, saveMemberMarks } from '@/utils/memberMarks'
+import { clearToken } from '@/api/token'
+
+const demo = useDemo()
+const session = useSession()
+const route = useRoute()
+
+const keyword = ref(String(route.query.q ?? ''))
+watch(() => route.query.q, (value) => { keyword.value = String(value ?? '') })
+const roleFilter = ref('all')
+const statusFilter = ref('all')
+const sortDesc = ref(false)
+
+const appointed = ref<string | null>(null)
+const roleLimits = ref<Record<string, RoleLimitItem>>({})
+const transferTarget = ref<string | null>(null)
+const transferring = ref(false)
+const importOpen = ref(false)
+const importing = ref(false)
+const parsedRows = ref<ExcelMemberRow[]>([])
+const abyssRows = ref<{ uid: string; name: string }[]>([])
+const abyssFileName = ref('')
+const importFileName = ref('')
+const importError = ref('')
+const importDiff = ref<ImportDiff | null>(null)
+/** 导入后持久化的变动标记：按 UID → new/left，刷新后仍在列表显示 */
+const memberMarks = ref<Map<string, MemberChangeMark>>(new Map())
+
+/** 战绩表拆分预览：展示「昵称（UID：xxx）」拆分后的独立两列 */
+const abyssPreview = computed(() => abyssRows.value.slice(0, 6))
+
+const honoraryIdentities = computed(() => demo.tenant.titles.map((item) => item.name))
+const allIdentities = computed(() => ['族长', '副族长', '长老', ...honoraryIdentities.value, '成员'])
+const roleOptions = computed(() => [
+  { value: 'all', label: '全部身份' },
+  ...allIdentities.value.map((identity) => ({ value: identity, label: identity })),
+])
+/** 当前操作人可设置的身份：按现有任命权限层级过滤 */
+const identityOptions = computed(() => {
+  const codes = appointableRoles(session.role) as string[]
+  const list: string[] = []
+  if (codes.includes('leader')) list.push('族长')
+  if (codes.includes('vice')) list.push('副族长')
+  if (codes.includes('elder')) list.push('长老')
+  if (codes.includes('member')) list.push(...honoraryIdentities.value, '成员')
+  return list
+})
+const statusOptions = [
+  { value: 'all', label: '全部状态' },
+  { value: 'active', label: '在家族' },
+  { value: 'left', label: '已退出' },
+  { value: 'removed', label: '已清退' },
+]
+
+const STATUS_LABEL: Record<string, string> = { active: '在家族', left: '已退出', removed: '已清退' }
+
+const columns: DataTableColumn[] = [
+  { title: '昵称', dataIndex: 'name', width: 190 },
+  { title: 'UID', dataIndex: 'account', width: 130 },
+  { title: '加入时间', dataIndex: 'join', width: 120 },
+  { title: '身份', dataIndex: 'role', width: 160 },
+  { title: '职业 / 等级', dataIndex: 'job', width: 110 },
+  { title: '积分', dataIndex: 'points', width: 90 },
+  { title: '变动标记', dataIndex: 'changeMark', width: 110 },
+  { title: '状态', dataIndex: 'status', width: 100 },
+  { title: '操作', dataIndex: 'actions', width: 170 },
+]
+
+/** 唯一身份：管理职位写入 title，普通荣誉也写入 title；未设置时按 role 兜底 */
+function identityOf(member: { role: string; title?: string | null }): string {
+  return member.title || ROLE_LABEL[member.role as keyof typeof ROLE_LABEL] || member.role
+}
+
+const rows = computed<Record<string, unknown>[]>(() => {
+  // 按 UID 去重：同一账号只保留一条（优先保留在职 / 信息更全的记录）
+  const seen = new Set<string>()
+  const deduped = [...demo.members]
+    .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1))
+    .filter((member) => {
+      const uid = member.account
+      if (!uid) return true
+      if (seen.has(uid)) return false
+      seen.add(uid)
+      return true
+    })
+  const list = deduped.filter((member) => {
+    if (roleFilter.value !== 'all' && identityOf(member) !== roleFilter.value) return false
+    if (statusFilter.value !== 'all' && member.status !== statusFilter.value) return false
+    const query = keyword.value.trim().toLowerCase()
+    return !query || [member.name, member.account, member.title, member.team ?? ''].some((value) => value.toLowerCase().includes(query))
+  })
+  const sorted = [...list]
+  if (sortDesc.value) sorted.sort((a, b) => b.points - a.points)
+  return sorted.map((member) => ({
+    id: member.id,
+    name: member.nameDisplay,
+    account: member.account,
+    join: member.join,
+    role: member.role,
+    displayTitle: identityOf(member),
+    title: member.title,
+    job: member.job ?? '—',
+    level: member.level ?? '—',
+    points: member.points,
+    status: member.status,
+    changeMark: importDiff.value?.marks.get(member.account) ?? memberMarks.value.get(member.account) ?? '',
+    sourceRole: member.source?.role === 'synthetic' ? '职位：前端演示合成' : '',
+    canTransfer: session.role === 'leader' && member.status === 'active'
+      && member.account !== session.account && member.role !== 'leader' && member.role !== 'admin',
+    actions: 'actions',
+  }))
+})
+
+function memberById(id: unknown): typeof demo.members[number] | null {
+  return demo.members.find((member) => member.id === id) ?? null
+}
+
+async function loadRoleLimits(): Promise<void> {
+  roleLimits.value = await fetchRoleLimits()
+}
+onMounted(() => {
+  loadRoleLimits()
+  if (session.tenantId) memberMarks.value = loadMemberMarks(session.tenantId)
+})
+
+async function onAppoint(identity: string): Promise<void> {
+  const member = memberById(appointed.value)
+  appointed.value = null
+  if (!member) return
+  const result = await appointMember(member.id, identity, session.account || '演示管理员')
+  message[result.ok ? 'success' : 'error'](result.message)
+  if (result.ok) await loadRoleLimits()
+}
+
+/** 族长转让：二次确认后提交，成功后清本地会话引导双方重新登录 */
+async function onTransferLeader(): Promise<void> {
+  const member = memberById(transferTarget.value)
+  if (!member) { transferring.value = false; return }
+  transferring.value = true
+  try {
+    const result = await transferLeader(member.id)
+    message[result.ok ? 'success' : 'error'](result.message)
+    if (result.ok) {
+      transferTarget.value = null
+      clearToken()
+      window.setTimeout(() => { window.location.href = '/login' }, 800)
+    }
+  } finally {
+    transferring.value = false
+  }
+}
+
+function openImport(): void {
+  parsedRows.value = []
+  abyssRows.value = []
+  abyssFileName.value = ''
+  importDiff.value = null
+  importFileName.value = ''
+  importError.value = ''
+  importOpen.value = true
+}
+
+/** 重新计算差异：用户表 + 战绩表按 UID 合并去重后与现有成员比对 */
+function recalcDiff(): void {
+  const merged = mergeByUid(parsedRows.value, abyssRows.value)
+  importDiff.value = computeDiff(merged, demo.members)
+}
+
+/** 选择用户表：解析后立即计算差异（不含写操作） */
+async function onPickFile(file: File): Promise<boolean> {
+  importError.value = ''
+  const parsed = await parseMemberExcel(file)
+  if (parsed.error) {
+    importError.value = parsed.error
+    message.error(parsed.error)
+    return false
+  }
+  importFileName.value = parsed.fileName
+  parsedRows.value = parsed.rows
+  recalcDiff()
+  message.success(`已解析用户表 ${parsed.rows.length} 行：新增 ${importDiff.value?.toAdd.length ?? 0} / 退出 ${importDiff.value?.toRemove.length ?? 0}`)
+  return false
+}
+
+/** 选择深渊战绩表：提取 UID 按 UID 去重合并，新 UID 标记新加入，旧表缺失标记退出家族 */
+async function onPickAbyssFile(file: File): Promise<boolean> {
+  importError.value = ''
+  const parsed = await parseUidSheet(file)
+  if (parsed.error) {
+    importError.value = parsed.error
+    message.error(parsed.error)
+    return false
+  }
+  abyssFileName.value = parsed.fileName
+  abyssRows.value = parsed.rows
+  recalcDiff()
+  message.success(`已解析战绩表 ${parsed.rows.length} 个 UID，按 UID 去重合并：新增 ${importDiff.value?.toAdd.length ?? 0} / 退出 ${importDiff.value?.toRemove.length ?? 0}`)
+  return false
+}
+
+async function onConfirmImport(): Promise<void> {
+  if (!importDiff.value) { message.warning('请先上传成员表 Excel'); return }
+  const { toAdd, toRemove } = importDiff.value
+  if (toAdd.length === 0 && toRemove.length === 0) {
+    message.info('成员表与当前名单无差异，无需导入')
+    importOpen.value = false
+    return
+  }
+  importing.value = true
+  try {
+    const result = await importMembersDiff(
+      toAdd.map((r) => ({ ...r })),
+      toRemove.map((m) => m.id),
+      importDiff.value.allUids,
+      importFileName.value,
+    )
+    message[result.ok ? 'success' : 'error'](result.message)
+    if (result.ok) {
+      // 导入成功后把变动标记落到列表（并持久化），刷新后仍显示「新加入 / 退出家族」
+      const marks = importDiff.value?.marks ?? new Map<string, MemberChangeMark>()
+      memberMarks.value = new Map(marks)
+      if (session.tenantId) saveMemberMarks(session.tenantId, marks)
+      importOpen.value = false
+    }
+  } finally {
+    importing.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="members">
+    <PageHeader title="成员管理" :subtitle="`当前 ${demo.members.length} / ${MEMBER_LIMIT} 人 · 职位与积分为前端演示合成`" eyebrow="MEMBERS">
+      <template #actions>
+        <button type="button" class="members__btn" @click="openImport">导入成员表</button>
+      </template>
+    </PageHeader>
+
+    <section class="members__panel">
+      <div class="members__toolbar">
+        <input v-model="keyword" class="members__search" placeholder="搜索昵称 / UID / 称号" />
+        <Select v-model:value="roleFilter" :options="roleOptions" class="members__select" />
+        <Select v-model:value="statusFilter" :options="statusOptions" class="members__select" />
+        <button type="button" class="members__sort" @click="sortDesc = !sortDesc">积分{{ sortDesc ? '↓' : '↑' }}</button>
+        <span class="members__count">共 {{ rows.length }} 人</span>
+      </div>
+
+      <DataTable :columns="columns" :rows="rows" :searchable="false" :page-size="10">
+        <template #cell="{ column, record }">
+          <template v-if="column.dataIndex === 'name'">
+            <div class="members__name">
+              <AvatarBubble :name="String(record.name)" :size="28" />
+              <span>{{ record.name }}</span>
+            </div>
+          </template>
+          <template v-else-if="column.dataIndex === 'role'">
+            <strong>{{ record.displayTitle }}</strong>
+            <p v-if="record.sourceRole" class="members__source">{{ record.sourceRole }}</p>
+          </template>
+          <template v-else-if="column.dataIndex === 'points'">
+            <span class="font-number">{{ record.points }}</span>
+          </template>
+          <template v-else-if="column.dataIndex === 'changeMark'">
+            <strong v-if="record.changeMark === 'new'" class="members__mark-new">新加入</strong>
+            <strong v-else-if="record.changeMark === 'left'" class="members__mark-left">退出家族</strong>
+            <span v-else class="members__muted">—</span>
+          </template>
+          <template v-else-if="column.dataIndex === 'status'">
+            <StatusTag :value="String(record.status)" :label="STATUS_LABEL[String(record.status)] ?? String(record.status)" />
+          </template>
+          <template v-else-if="column.dataIndex === 'actions'">
+            <div class="members__actions">
+              <button type="button" :disabled="identityOptions.length === 0" @click="appointed = String(record.id)">设置身份</button>
+              <button v-if="record.canTransfer" type="button" class="members__transfer" @click="transferTarget = String(record.id)">转让族长</button>
+            </div>
+          </template>
+        </template>
+      </DataTable>
+    </section>
+
+    <AppointModal
+      :open="appointed !== null"
+      :member-name="memberById(appointed)?.nameDisplay ?? ''"
+      :identities="identityOptions"
+      :quotas="roleLimits"
+      :current-identity="memberById(appointed)?.title ?? memberById(appointed)?.role ?? ''"
+      @confirm="onAppoint"
+      @cancel="appointed = null"
+    />
+
+    <Modal
+      :open="transferTarget !== null"
+      title="确认转让族长"
+      ok-text="确认转让"
+      cancel-text="取消"
+      :confirm-loading="transferring"
+      :ok-button-props="{ danger: true }"
+      width="480px"
+      @ok="onTransferLeader"
+      @cancel="transferTarget = null"
+    >
+      <div class="members__transfer-tip">
+        <p>确定将族长位置转让给 <b>{{ displayName(memberById(transferTarget)?.nameDisplay) }}</b> 吗？</p>
+        <p>转让后你将<b>降为普通成员</b>，对方成为新族长。双方当前登录都会失效，需要重新登录。</p>
+        <p class="members__transfer-warn">此操作会立即生效，请谨慎确认。</p>
+      </div>
+    </Modal>
+
+    <Modal
+      :open="importOpen"
+      title="导入成员表 Excel"
+      :ok-text="`确认导入${importDiff ? `（新增 ${importDiff.toAdd.length} / 退出 ${importDiff.toRemove.length}）` : ''}`"
+      :confirm-loading="importing"
+      :ok-button-props="{ disabled: !importDiff || (importDiff.toAdd.length === 0 && importDiff.toRemove.length === 0) }"
+      width="640px"
+      @ok="onConfirmImport"
+      @cancel="importOpen = false"
+    >
+      <div class="members__import">
+        <Upload.Dragger
+          :show-upload-list="false"
+          :before-upload="onPickFile"
+          accept=".xlsx,.xls,.csv"
+        >
+          <p class="members__upload-icon">↑</p>
+          <p>点击或拖拽成员表 Excel 到此处（.xlsx / .xls / .csv）</p>
+          <p class="members__upload-hint">表头需包含「UID」「昵称」「成员加入时间」等列；未匹配的列将忽略</p>
+        </Upload.Dragger>
+
+        <div class="members__second-upload">
+          <p class="members__upload-title">② 再上传深渊战绩表（可选，按 UID 合并去重）</p>
+          <Upload.Dragger :show-upload-list="false" :before-upload="onPickAbyssFile" accept=".xlsx,.xls,.csv">
+            <p class="members__upload-icon">↑</p>
+            <p>{{ abyssFileName || '点击或拖拽深渊挑战战绩表（提取 UID 合并）' }}</p>
+            <p class="members__upload-hint">自动识别标题行下的「名次 / 昵称（UID：） / 伤害」表头，将昵称与 UID 拆成两列后按 UID 去重</p>
+          </Upload.Dragger>
+          <div v-if="abyssPreview.length" class="members__uid-preview">
+            <p class="members__uid-preview-title">拆分预览（前 {{ abyssPreview.length }} 行 · 共 {{ abyssRows.length }} 个 UID）</p>
+            <div class="members__uid-preview-head"><span>昵称</span><span>UID</span></div>
+            <div v-for="row in abyssPreview" :key="row.uid" class="members__uid-preview-row">
+              <span>{{ row.name || '—' }}</span><span class="font-number">{{ row.uid }}</span>
+            </div>
+          </div>
+        </div>
+
+        <p v-if="importError" class="members__import-error">{{ importError }}</p>
+
+        <template v-if="importDiff">
+          <div class="members__diff-summary">
+            <span>文件：<b>{{ importFileName }}</b></span>
+            <span>解析 {{ parsedRows.length }} 行 · 当前 {{ importDiff.existingCount }} 人</span>
+            <span class="members__diff-add">新增 {{ importDiff.toAdd.length }}</span>
+            <span class="members__diff-remove">退出 {{ importDiff.toRemove.length }}</span>
+          </div>
+          <div v-if="importDiff.toAdd.length" class="members__diff-block">
+            <h4>将新增（前 8 行）</h4>
+            <ul>
+              <li v-for="(r, i) in importDiff.toAdd.slice(0, 8)" :key="i">
+                {{ displayName(r.name || r.uid) }} <small v-if="r.uid">· UID {{ r.uid }}</small>
+                <small v-if="r.join"> · {{ r.join }}</small>
+              </li>
+            </ul>
+            <p v-if="importDiff.toAdd.length > 8" class="members__upload-hint">… 其余 {{ importDiff.toAdd.length - 8 }} 人</p>
+          </div>
+          <div v-if="importDiff.toRemove.length" class="members__diff-block">
+            <h4>将标记退出（前 8 行）</h4>
+            <ul>
+              <li v-for="m in importDiff.toRemove.slice(0, 8)" :key="m.id">{{ m.nameDisplay }} · UID {{ m.account }}</li>
+            </ul>
+            <p v-if="importDiff.toRemove.length > 8" class="members__upload-hint">… 其余 {{ importDiff.toRemove.length - 8 }} 人</p>
+          </div>
+          <p class="members__upload-hint">确认后写入后端；超过 100 人上限将被自动拦截。</p>
+        </template>
+      </div>
+    </Modal>
+  </main>
+</template>
+
+<style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
+.members {
+  &__btn, &__sort { padding: 8px 14px; border-radius: _tokens.$radius-md; background: _tokens.$brand-purple; color: _tokens.$text-inverse; font-size: 12px; }
+  &__sort { background: _tokens.$card-white; color: _tokens.$brand-purple; border: 1px solid _tokens.$border-color; }
+  &__panel { @include _mixins.card; padding: _tokens.$sp-5; }
+  &__toolbar { @include _mixins.flex-between; gap: _tokens.$sp-3; margin-bottom: _tokens.$sp-4; flex-wrap: wrap; }
+  &__search { width: 240px; padding: 7px 10px; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; font-size: 12px; }
+  &__select { width: 130px; }
+  &__count { color: _tokens.$text-muted; font-size: 12px; }
+  &__name { @include _mixins.flex-center; justify-content: flex-start; gap: _tokens.$sp-2; }
+  &__title { color: _tokens.$brand-purple; font-size: 11px; }
+  &__source { color: _tokens.$text-muted; font-size: 10px; }
+  &__actions { display: flex; gap: _tokens.$sp-2; flex-wrap: wrap; button { padding: 3px 9px; border-radius: _tokens.$radius-sm; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; font-size: 11px; &:disabled { opacity: .4; cursor: not-allowed; } } }
+  &__transfer { background: rgba(_tokens.$color-danger, .1) !important; color: _tokens.$color-danger !important; }
+  &__transfer-tip { font-size: 13px; line-height: 1.7; p { margin: 6px 0; } }
+  &__transfer-warn { color: _tokens.$color-danger; }
+  &__title-select { width: 100%; }
+  &__import { padding: 4px 0; }
+  &__upload-icon { font-size: 30px; color: _tokens.$brand-purple; margin: 0; }
+  &__upload-hint { color: _tokens.$text-muted; font-size: 11px; margin: 4px 0 0; }
+  &__import-error { color: #cf1322; font-size: 12px; margin: 10px 0 0; }
+  &__diff-summary { display: flex; gap: 16px; flex-wrap: wrap; margin: 14px 0; font-size: 12px; align-items: center; }
+  &__diff-add { color: #389e0d; font-weight: 600; }
+  &__diff-remove { color: #cf1322; font-weight: 600; }
+  &__second-upload { margin-top: _tokens.$sp-4; padding-top: _tokens.$sp-4; border-top: 1px dashed _tokens.$border-color; }
+  &__uid-preview { margin-top: _tokens.$sp-3; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; overflow: hidden; font-size: 11px; }
+  &__uid-preview-title { margin: 0; padding: 6px 10px; background: _tokens.$bg-page; color: _tokens.$text-muted; }
+  &__uid-preview-head, &__uid-preview-row { display: grid; grid-template-columns: 1fr 1fr; gap: _tokens.$sp-2; padding: 5px 10px; }
+  &__uid-preview-head { color: _tokens.$text-muted; border-bottom: 1px solid _tokens.$border-color; }
+  &__uid-preview-row + &__uid-preview-row { border-top: 1px solid _tokens.$border-color; }
+  &__upload-title { margin-bottom: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-secondary; font-weight: 600; }
+  &__mark-new { color: #389e0d; font-size: 11px; }
+  &__mark-left { color: #cf1322; font-size: 11px; }
+  &__muted { color: _tokens.$text-muted; }
+  &__diff-block {
+    margin: 10px 0; padding: 10px 12px; background: _tokens.$card-white; border-radius: _tokens.$radius-md;
+    h4 { margin: 0 0 6px; font-size: 12px; }
+    ul { margin: 0; padding-left: 18px; font-size: 12px; max-height: 150px; overflow: auto; }
+    li { padding: 1px 0; small { color: _tokens.$text-muted; } }
+  }
+}
+</style>

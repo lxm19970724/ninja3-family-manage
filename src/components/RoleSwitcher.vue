@@ -30,16 +30,19 @@ function onChange(role: Role): void {
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .role-switcher {
   display: flex;
   align-items: center;
-  gap: $sp-2;
+  gap: _tokens.$sp-2;
   &__badge {
     font-size: 11px;
-    color: $brand-purple;
-    background: rgba($brand-purple, .1);
+    color: _tokens.$brand-purple;
+    background: rgba(_tokens.$brand-purple, .1);
     padding: 2px 6px;
-    border-radius: $radius-sm;
+    border-radius: _tokens.$radius-sm;
     white-space: nowrap;
   }
   &--mini &__badge { display: none; }

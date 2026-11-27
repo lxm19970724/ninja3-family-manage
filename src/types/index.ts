@@ -9,8 +9,8 @@ export type Role = 'dev' | 'admin' | 'leader' | 'vice' | 'elder' | 'member'
 export type FamilyRole = Exclude<Role, 'dev'>
 export type MemberStatus = 'active' | 'left' | 'removed'
 export type TenantStatus = 'active' | 'expiring' | 'expired' | 'locked'
-export type LedgerType = 'rule' | 'manual' | 'redeem' | 'refund' | 'init'
-export type RuleType = 'tier' | 'damage' | 'abyss' | 'manual'
+export type LedgerType = 'rule' | 'manual' | 'redeem' | 'refund' | 'init' | 'apply' | 'deduct' | 'appeal'
+export type RuleType = 'tier' | 'rank' | 'damage' | 'abyss' | 'manual'
 export type ChangeType = 'join' | 'left' | 'removed' | 'role' | 'info' | 'redeem' | 'init'
 export type SourceType = 'import-user' | 'import-abyss' | 'import-points' | 'manual' | 'system' | 'member'
 export type RedeemStatus = 'pending' | 'approved' | 'fulfilled' | 'rejected'
@@ -25,10 +25,10 @@ export type FieldSourceMap<T> = Partial<Record<keyof T, FieldSource>>
 export type PageId =
   | 'dev-overview' | 'dev-tenants' | 'dev-new' | 'dev-billing' | 'dev-accounts' | 'dev-log' | 'dev-settings'
   | 'dashboard' | 'members' | 'changes' | 'abyss' | 'records' | 'points' | 'rules'
-  | 'rewards' | 'redemptions' | 'content' | 'accounts' | 'subscription' | 'settings' | 'audit'
-  | 'admin-home' | 'admin-settings'
-  | 'my-overview' | 'my-map' | 'my-records' | 'my-points' | 'my-shop'
-  | 'my-requests' | 'my-notices' | 'my-moments' | 'my-profile' | 'mobile'
+  | 'rewards' | 'redemptions' | 'approvals' | 'content' | 'subscription' | 'settings' | 'audit'
+  | 'admin-home' | 'admin-settings' | 'leader-appoint'
+  | 'my-overview' | 'my-records' | 'my-points' | 'my-shop'
+  | 'my-requests' | 'my-notices' | 'my-moments' | 'my-profile' | 'my-team' | 'mobile'
   | 'home' | 'shop' | 'requests' | 'profile' | 'manage' | 'moments'
 
 /** ===== 核心实体 ===== */
@@ -37,8 +37,10 @@ export interface Member {
   id: string
   /** Excel「UID」，字符串，防精度丢失（真实 Excel） */
   account: string
-  /** Excel「昵称」，可含 emoji / 组合字符（真实 Excel） */
+  /** Excel「昵称」真值，可含 emoji / 组合字符（真实 Excel，不改写） */
   name: string
+  /** 展示名：剥离 Excel 昵称中的组合字符（花体装饰符）后的可读文本，供 UI 渲染 */
+  nameDisplay: string
   /** 前端演示合成；种子账号除外 */
   role: FamilyRole
   /** 原 Excel 缺失 → null，UI 显示「—」 */
@@ -71,6 +73,8 @@ export interface Member {
 export interface AbyssReportRow {
   rank: number
   name: string
+  /** 展示名：剥离组合字符后的可读文本 */
+  nameDisplay: string
   uid: string
   damage: number
   challenges: number
@@ -83,6 +87,7 @@ export interface AbyssReportRow {
 }
 
 export interface AbyssReport {
+  id?: string
   title: string
   file: string
   week: string
@@ -93,7 +98,25 @@ export interface AbyssReport {
 }
 
 export interface Tier { from: number; to: number; points: number }
-export interface OverRule { rank: number; minChallenges: number; points: number }
+export interface OverRule {
+  rank: number
+  minChallenges: number
+  points: number
+  /** 自动触发方式：upload=每次上传战报按优先级匹配；monthEnd=本月最后周五按达标次数奖励；monthEndAbsent=本月最后周五按未参与次数扣分 */
+  trigger?: 'upload' | 'monthEnd' | 'monthEndAbsent'
+  /** monthEnd：单次伤害达标线 */
+  damageFloor?: number
+  /** monthEnd：本月需达标次数（默认 4） */
+  qualifiedTimes?: number
+  /** monthEnd：达标奖励分（负数为减分） */
+  bonus?: number
+  /** monthEndAbsent：本月请假（未参与 + 混三）次数达到该值即扣分（x） */
+  missedTimes?: number
+  /** monthEndAbsent：请假达标时扣除的分值（-xx，填正数） */
+  missedPenalty?: number
+  /** monthEndAbsent：混三判定——单次挑战次数低于该值算请假（<=0 不启用） */
+  lowChallenge?: number
+}
 
 export interface PointRule {
   id: string
@@ -221,6 +244,17 @@ export interface AdminAccount {
   issuer: string
 }
 
+/**
+ * 家族级权限配置（每租户独立，可在「家族设置」中调整）。
+ * - pointRoles：允许接触兑换商城/兑换审批的管理角色；积分管理页（手动加减分、流水）默认对家族管理角色开放。
+ * - distributedAccounts：租户端分发的管理账号，一律不授予积分/兑换权限（权限不变）。
+ * 成员角色的个人积分页始终可用，不受 pointRoles 影响。
+ */
+export interface TenantPermissions {
+  pointRoles: FamilyRole[]
+  distributedAccounts: string[]
+}
+
 export interface Tenant {
   id: string
   name: string
@@ -228,7 +262,11 @@ export interface Tenant {
   server: string
   level: number
   leader: string
+  /** 家族头像地址（http/https），为空时按首字生成渐变头像 */
+  avatar: string
   cap: number
+  /** 家族注册地（省/直辖市全称），成员分布飞线的汇聚终点 */
+  registrationRegion: string
   founded: string
   motto: string
   createdAt: string
@@ -237,6 +275,8 @@ export interface Tenant {
   expireAt: string
   status: TenantStatus
   admin: AdminAccount
+  /** 家族自定义权限：积分/兑换按角色开放 + 分发账号拦截 */
+  permissions: TenantPermissions
   titles: Title[]
   teams: Team[]
   members: Member[]
@@ -258,18 +298,24 @@ export interface RegionNode { code: string; name: string; children?: RegionNode[
 export interface AppSession {
   authed: boolean
   role: Role
+  /** 统一身份展示值（族长/副族长/长老/豪杰/…），优先于 role 的中文名 */
+  identity?: string
+  /** 家族名称：由登录信息下发，用于侧栏/顶栏展示 */
+  familyName?: string
+  /** 账号显示名：平台分发账号即为家族名称 */
+  name?: string
   tenantId: string
   account: string
 }
 
-export interface MenuItem { id: PageId; name: string; icon: string; badge?: 'pending' | 'myPending' | 'content' }
+export interface MenuItem { id: PageId; name: string; icon: string; badge?: 'approval' | 'pending' | 'myPending' | 'content' }
 export interface MenuGroup { label: string; items: MenuItem[] }
 
 /** Mock 服务层统一响应，便于未来替换真实 API */
 export interface MockResult<T> { code: 0 | 1; data: T; message: string }
 
 /** ===== 关键操作入参 / 出参 ===== */
-export interface SettleInput { week: string; operator: string; createMissing: boolean }
+export interface SettleInput { week: string; operator: string; createMissing: boolean; reportId?: string }
 export interface SettleIssue {
   kind: 'unregistered' | 'over-cap' | 'zero-damage' | 'duplicate'
   uid?: string
@@ -284,3 +330,59 @@ export interface SettleResult {
   ledger: PointLedger[]
 }
 export interface RedeemInput { memberId: string; itemId: string; contact: string; note: string }
+
+/** ===== 加分项配置与成员加分申请 ===== */
+export interface PointApplyItem {
+  id: string
+  tenantId: string
+  name: string
+  description: string
+  points: number
+  status: 'on' | 'off'
+  sortOrder: number
+  createdAt: string
+}
+export interface PointApplication {
+  id: string
+  tenantId: string
+  memberId: string
+  itemId: string
+  itemName: string
+  points: number
+  reason: string
+  status: 'pending' | 'approved' | 'rejected'
+  appliedAt: string
+  reviewer: string
+  reviewedAt: string
+}
+
+/** ===== 减分项配置、管理员扣分与成员申诉 ===== */
+export interface PointDeductItem {
+  id: string
+  tenantId: string
+  name: string
+  description: string
+  points: number
+  status: 'on' | 'off'
+  sortOrder: number
+  createdAt: string
+}
+
+/** 扣分记录：active=扣分生效 / appealed=申诉待审核 / revoked=申诉通过返还 / rejected=申诉驳回 */
+export interface PointDeduction {
+  id: string
+  tenantId: string
+  memberId: string
+  itemId: string
+  itemName: string
+  points: number
+  reason: string
+  status: 'active' | 'appealed' | 'revoked' | 'rejected'
+  operator: string
+  createdAt: string
+  appealReason: string
+  appealedAt: string
+  reviewer: string
+  reviewedAt: string
+  reviewNote: string
+}

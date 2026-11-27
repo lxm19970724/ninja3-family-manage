@@ -1,14 +1,8 @@
-/**
- * 深渊结算服务（画板 16）：补建未登记 UID → 调用纯函数 → 合并流水 → 写幂等周次。
- * 所有写操作只改 useDemo() 内存态，刷新恢复初始态。
- */
-import type { Member, SettleInput, SettleResult } from '@/types'
-import { ABYSS_DATE } from '@/mock/bridges/excelAbyss'
-import { buildMemberFrom } from '@/mock/bridges/excelMembers'
-import { settleAbyss } from '@/mock/points'
-import { useDemo } from '@/stores/demo'
+/** 深渊结算服务（真实后端接口）：结算幂等与积分发放由后端事务保证 */
+import type { SettleInput, SettleResult } from '@/types'
+import { importReportApi, isWeekSettledApi, settleWeekApi, type AbyssImportPayload } from '@/api/abyss'
+import { refreshDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
-import { padId } from '@/mock/utils'
 
 export interface SettleOutcome {
   ok: boolean
@@ -20,80 +14,47 @@ function emptyResult(): SettleResult {
   return { ok: false, issues: [], details: [], granted: [], ledger: [] }
 }
 
-/** 查询周次是否已结算（settledWeeks 为幂等事实源之一） */
-export function isWeekSettled(week: string): boolean {
-  return useDemo().settledWeeks.includes(week)
+/** 查询周次是否已结算（后端为幂等事实源） */
+export async function isWeekSettled(week: string): Promise<boolean> {
+  try {
+    return await isWeekSettledApi(week)
+  } catch {
+    return false
+  }
 }
 
-/** 结算前补建未登记 UID：账号与昵称来自战报真值，加入时间以战报日期兜底 */
-export function createMissingAccounts(): number {
-  const demo = useDemo()
-  let created = 0
-  demo.abyssReport.rows
-    .filter((row) => row.unregistered === true)
-    .forEach((row) => {
-      if (demo.members.some((member) => member.account === row.uid)) return
-      const member = buildMemberFrom([row.uid, row.name, `${ABYSS_DATE} 00:00`], demo.members.length + 1, row.challenges)
-      const createdMember: Member = {
-        ...member,
-        role: 'member',
-        status: 'active',
-        accountStatus: 'active',
-        source: {
-          ...member.source,
-          join: 'synthetic',
-          account: 'excel',
-          name: 'excel',
-          challengeCount: 'excel',
-        },
-      }
-      demo.members.push(createdMember)
-      demo.changes.unshift({
-        id: padId('C', demo.changes.length + 1, 4),
-        date: ABYSS_DATE,
-        time: `${ABYSS_DATE} 10:00`,
-        memberId: createdMember.id,
-        name: createdMember.name,
-        type: 'join',
-        desc: `战报结算补建未登记 UID ${row.uid}`,
-        source: 'import-abyss',
-        operator: '系统',
-      })
-      created += 1
-    })
-  return created
+/** 导入深渊挑战战绩表：后端保存战报并为表中 UID 自动开号/退出锁定 */
+export async function importAbyssReport(payload: AbyssImportPayload): Promise<{ ok: boolean; message: string }> {
+  if (!can('records', useSession())) return { ok: false, message: '当前角色无权导入战报' }
+  try {
+    const result = await importReportApi(payload)
+    if (result.ok) await refreshDemo()
+    return { ok: result.ok, message: result.message || (result.ok ? '战报导入完成' : '战报导入失败') }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message || '战报导入失败' }
+  }
 }
 
 /**
- * 战报结算：createMissing=true 时先补建；结算成功后合并流水/积分并写 settledWeeks。
+ * 战报结算：后端负责补建未登记 UID、积分发放、流水写入与幂等。
  */
-export function settleWeek(input: SettleInput): SettleOutcome {
-  const demo = useDemo()
+export async function settleWeek(input: SettleInput): Promise<SettleOutcome> {
   if (!can('records', useSession())) {
     return { ok: false, message: '当前角色无权结算战报', result: emptyResult() }
   }
-  if (input.createMissing) createMissingAccounts()
-
-  const result = settleAbyss(demo.abyssReport, demo.members, demo.ledger, input)
-  if (!result.ok) {
-    const first = result.issues[0]
+  try {
+    const result = await settleWeekApi(input)
+    if (result.ok) await refreshDemo()
+    const grantedCount = result.granted?.length ?? 0
+    const ledgerCount = result.ledger?.length ?? 0
     return {
-      ok: false,
-      message: first?.message ?? '结算校验未通过',
-      result,
+      ok: result.ok,
+      message: result.ok
+        ? `${input.week} 结算完成：${grantedCount} 人获得积分，新增 ${ledgerCount} 条流水`
+        : (result as unknown as { message?: string }).message || result.issues?.[0]?.message || '结算校验未通过',
+      result: result as unknown as SettleResult,
     }
-  }
-
-  demo.ledger.push(...result.ledger)
-  result.granted.forEach((grant) => {
-    const member = demo.members.find((item) => item.id === grant.memberId)
-    if (member) member.points += grant.points
-  })
-  if (!demo.settledWeeks.includes(input.week)) demo.settledWeeks.push(input.week)
-
-  return {
-    ok: true,
-    message: `${input.week} 结算完成：${result.granted.length} 人获得积分，新增 ${result.ledger.length} 条流水`,
-    result,
+  } catch (e) {
+    return { ok: false, message: (e as Error).message || '结算失败', result: emptyResult() }
   }
 }

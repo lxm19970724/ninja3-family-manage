@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 渐变头像：按姓名哈希取色，零图片请求 */
 import { computed } from 'vue'
-import { hashUid } from '@/mock/utils'
+import { hashUid } from '@/constants'
 
 interface Props {
   name: string
@@ -32,10 +32,13 @@ const initial = computed(() => (props.name.trim().charAt(0) || '?').toUpperCase(
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .avatar-bubble {
-  @include flex-center;
+  @include _mixins.flex-center;
   flex-shrink: 0;
-  color: $text-inverse;
+  color: _tokens.$text-inverse;
   border-radius: 50%;
   font-weight: 600;
   line-height: 1;

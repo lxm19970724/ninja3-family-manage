@@ -27,25 +27,28 @@ const toneClass = computed(() => `tone-${props.tone}`)
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .kpi-card {
-  @include card;
+  @include _mixins.card;
   position: relative;
-  padding: $sp-5;
+  padding: _tokens.$sp-5;
   overflow: hidden;
   &::before {
     content: '';
     position: absolute;
     inset: 0 auto 0 0;
     width: 4px;
-    background: $brand-purple;
+    background: _tokens.$brand-purple;
   }
-  &.tone-coral::before { background: $brand-coral; }
-  &.tone-yellow::before { background: $brand-yellow; }
-  &.tone-success::before { background: $color-success; }
-  &__label { color: $text-secondary; font-size: 13px; }
-  &__value { margin-top: $sp-2; font-size: 30px; font-weight: 600; color: $text-primary; }
-  &__foot { margin-top: $sp-2; display: flex; gap: $sp-2; font-size: 12px; }
-  &__trend { color: $color-success; }
-  &__hint { color: $text-muted; }
+  &.tone-coral::before { background: _tokens.$brand-coral; }
+  &.tone-yellow::before { background: _tokens.$brand-yellow; }
+  &.tone-success::before { background: _tokens.$color-success; }
+  &__label { color: _tokens.$text-secondary; font-size: 13px; }
+  &__value { margin-top: _tokens.$sp-2; font-size: 30px; font-weight: 600; color: _tokens.$text-primary; }
+  &__foot { margin-top: _tokens.$sp-2; display: flex; gap: _tokens.$sp-2; font-size: 12px; }
+  &__trend { color: _tokens.$color-success; }
+  &__hint { color: _tokens.$text-muted; }
 }
 </style>

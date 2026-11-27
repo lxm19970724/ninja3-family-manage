@@ -22,32 +22,35 @@ withDefaults(defineProps<Props>(), { subtitle: '', eyebrow: '' })
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .page-header {
-  @include flex-between;
-  gap: $sp-4;
-  margin-bottom: $sp-6;
+  @include _mixins.flex-between;
+  gap: _tokens.$sp-4;
+  margin-bottom: _tokens.$sp-6;
   &__eyebrow {
-    color: $brand-purple;
+    color: _tokens.$brand-purple;
     font-size: 12px;
     font-weight: 600;
     letter-spacing: .08em;
-    margin-bottom: $sp-1;
+    margin-bottom: _tokens.$sp-1;
   }
   &__title {
-    font-family: $font-title;
+    font-family: _tokens.$font-title;
     font-size: 26px;
-    color: $text-primary;
+    color: _tokens.$text-primary;
     line-height: 1.3;
   }
   &__subtitle {
-    margin-top: $sp-1;
-    color: $text-secondary;
+    margin-top: _tokens.$sp-1;
+    color: _tokens.$text-secondary;
     font-size: 14px;
   }
   &__actions {
     display: flex;
     align-items: center;
-    gap: $sp-2;
+    gap: _tokens.$sp-2;
     flex-shrink: 0;
   }
 }

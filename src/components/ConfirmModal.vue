@@ -56,6 +56,9 @@ function handleCancel(): void {
 </template>
 
 <style scoped lang="scss">
-.confirm-content { color: $text-secondary; line-height: 1.7; }
-.confirm-note { margin-top: $sp-4; }
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
+.confirm-content { color: _tokens.$text-secondary; line-height: 1.7; }
+.confirm-note { margin-top: _tokens.$sp-4; }
 </style>

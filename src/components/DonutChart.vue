@@ -46,5 +46,8 @@ const segments = computed(() => {
 </template>
 
 <style scoped lang="scss">
-.donut { position: relative; svg { width: 100%; height: 100%; } &__center { position: absolute; inset: 0; @include flex-center; flex-direction: column; strong { font-size: 22px; } span { font-size: 10px; color: $text-muted; } } }
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
+.donut { position: relative; svg { width: 100%; height: 100%; } &__center { position: absolute; inset: 0; @include _mixins.flex-center; flex-direction: column; strong { font-size: 22px; } span { font-size: 10px; color: _tokens.$text-muted; } } }
 </style>

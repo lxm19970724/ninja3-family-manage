@@ -85,6 +85,9 @@ const dots = computed(() => Math.min(props.passwordLength, 6))
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 $blue: #3b82f6;
 $blue-deep: #1e40af;
 $skin: #e8f0ff;

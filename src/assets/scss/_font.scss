@@ -1,20 +1,14 @@
-// 字体：只注册项目已有的 TTF；其余字体走系统回退，零外部请求。
-@font-face {
-  font-family: 'FZBaiZhouRenZheTiS';
-  src: url('@/assets/fonts/FZBaiZhouRenZheTiS.TTF') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
+// 字体：全部使用系统字体栈，无外部字体文件与网络请求。
+@use './_tokens.scss' as _tokens;
 
 .font-ninja {
-  font-family: $font-title !important;
+  font-family: _tokens.$font-title !important;
 }
 
 .font-title {
-  font-family: $font-title;
+  font-family: _tokens.$font-title;
 }
 
 .font-number {
-  font-family: $font-number;
+  font-family: _tokens.$font-number;
 }

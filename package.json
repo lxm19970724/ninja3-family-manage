@@ -1,5 +1,5 @@
 {
-  "name": "dream-family-console",
+  "name": "ninja3-family-manage",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,12 +9,17 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@turf/turf": "^7.4.0",
     "ant-design-vue": "^4.0.0-rc.6",
+    "axios": "^1.21.1",
+    "echarts": "^6.1.0",
     "gsap": "^3.15.1",
     "vue": "^3.5.44",
-    "vue-router": "^5.5.1"
+    "vue-router": "^5.5.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^24.19.2",
     "@vitejs/plugin-vue": "^6.0.10",
     "@vue/tsconfig": "^0.9.1",

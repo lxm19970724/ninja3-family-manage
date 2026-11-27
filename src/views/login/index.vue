@@ -4,7 +4,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import type { CSSProperties } from 'vue'
 import type { Role } from '@/types'
 import { clearRemember, loadRemember, login as establishSession, saveRemember } from '@/stores/session'
-import { ACCOUNT_ROLE_MAP } from '@/mock/tenants'
+import { ApiError } from '@/api/http'
+import { ACCOUNT_ROLE_MAP } from '@/constants'
 
 /**
  * 登录页可配置文案与角色解析（规范源，默认保持租户端现状）。
@@ -456,17 +457,24 @@ async function handleSubmit(): Promise<void> {
 
   loading.value = true
   try {
-    const role = props.resolveRole(username.value)
-    establishSession(username.value, role)
+    const result = await establishSession(username.value, password.value)
     if (remember.value) saveRemember(username.value, password.value)
     else clearRemember()
-    router.push(props.homePathOf(role))
+    await router.push(result.homePath)
     loginSuccess.value = true
     showPassword.value = false
     launchConfetti()
     later(() => {
       loginSuccess.value = false
     }, 5600)
+  } catch (error) {
+    const err = error as ApiError
+    if (err.code === 4021) {
+      showFailure('套餐已到期，请联系家族续费后登录。')
+      router.push('/subscription')
+    } else {
+      showFailure(err.message || '账号或密码错误，请重试。')
+    }
   } finally {
     loading.value = false
   }
@@ -744,6 +752,7 @@ watch([mode, purplePeek, loginFailed, loginSuccess, usernameFocused], () => {
               <p v-if="errors.password" id="login-password-error" class="field__error font18" role="alert">
                 {{ errors.password }}
               </p>
+              <p class="field__hint font18">成员账号：密码与账号相同，均为 UID</p>
             </div>
 
             <div class="form__row">
@@ -794,6 +803,9 @@ watch([mode, purplePeek, loginFailed, loginSuccess, usernameFocused], () => {
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 /* ---------------------------------- 变量 ---------------------------------- */
 $purple: #6c3ff5;
 $ink: #2d2d2d;
@@ -1431,6 +1443,11 @@ $spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 .field__error {
   margin: 0;
   color: $danger;
+}
+
+.field__hint {
+  margin: 0;
+  color: $muted;
 }
 
 .form__row {

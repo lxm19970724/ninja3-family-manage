@@ -1,16 +1,91 @@
-/** 演示内存态：所有写操作后续由 services/actions 修改此单例，组件不直接改嵌套对象。 */
+/**
+ * 业务数据内存态（唯一出口）。
+ *
+ * 数据不再来自本地 mock，而是登录成功后由 src/api/loader 从后端拉取并填充。
+ * 页面继续通过 useDemo() 读取同一 reactive 单例，保持组件零改动。
+ */
 import { reactive } from 'vue'
-import { createInitialState, type DemoState } from '@/mock'
+import type { AbyssReport, Role, Tenant } from '@/types'
+import { loadAllData } from '@/api/loader'
+import type { DemoState } from './state'
 
-const state = reactive<DemoState>(createInitialState())
+export type { DemoState } from './state'
+
+function emptyReport(): AbyssReport {
+  return { title: '', file: '', week: '', date: '', uploadedAt: '', uploadedBy: '', rows: [] }
+}
+
+/** 空壳初始态：仅提供结构，所有真实数据由后端填充 */
+function emptyTenant(): Tenant {
+  return {
+    id: '', name: '', short: '', server: '', level: 0, leader: '', avatar: '', cap: 0,
+    registrationRegion: '', founded: '', motto: '', createdAt: '',
+    plan: '标准版', seats: 0, expireAt: '', status: 'active',
+    admin: { account: '', name: '', status: 'active', createdAt: '', lastLogin: '', issuer: '' },
+    permissions: { pointRoles: ['leader', 'vice', 'elder'], distributedAccounts: [] },
+    titles: [], teams: [], members: [],
+    abyssReport: emptyReport(),
+    announcements: [], moments: [], items: [], redemptions: [], rules: [], ledger: [], changes: [], imports: [], audit: [],
+  }
+}
+
+function createEmptyState(): DemoState {
+  const tenant = emptyTenant()
+  return {
+    tenant,
+    tenants: [tenant],
+    members: [],
+    abyssReport: tenant.abyssReport,
+    ledger: [],
+    items: [],
+    redemptions: [],
+    announcements: [],
+    moments: [],
+    changes: [],
+    imports: [],
+    audit: [],
+    settledWeeks: [],
+  }
+}
+
+const state = reactive<DemoState>(createEmptyState())
+
+/** 数据是否已从后端加载 */
+let loaded = false
+
+/** 当前角色：服务层手动刷新时沿用该角色的数据范围，避免重复传参 */
+let scopeRole: Role = 'leader'
 
 export function useDemo(): DemoState {
   return state
 }
 
-/** 重置演示数据：对应各端「重置演示数据」按钮 */
-export function resetDemo(): void {
-  Object.assign(state, createInitialState())
+export function isDataLoaded(): boolean {
+  return loaded
+}
+
+/** 设置数据加载范围对应的角色（登录 / 会话恢复时调用） */
+export function setDataScopeRole(role: Role): void {
+  scopeRole = role
+}
+
+/** 按当前角色从后端重新加载所需业务数据（登录后 / 手动刷新调用） */
+export async function refreshDemo(role: Role = scopeRole): Promise<{ ok: boolean; errors: string[] }> {
+  scopeRole = role
+  const result = await loadAllData(state, role)
+  loaded = result.ok
+  return result
+}
+
+/** 重新加载后端数据（替代原「重置演示数据」，真值始终在后端） */
+export async function resetDemo(): Promise<void> {
+  await refreshDemo()
+}
+
+/** 清空数据（退出登录时调用，避免残留上一租户信息） */
+export function clearDemo(): void {
+  Object.assign(state, createEmptyState())
+  loaded = false
 }
 
 export default useDemo

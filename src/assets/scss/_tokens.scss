@@ -42,8 +42,11 @@ $shadow-card: 0 2px 12px rgba(30, 30, 30, .06);
 $shadow-modal: 0 16px 48px rgba(30, 30, 30, .18);
 
 // —— 字体栈（已有 TTF 优先，系统字体回退） ——
-$font-title:  'FZBaiZhouRenZheTiS', 'Source Han Serif CN', 'Noto Serif SC', 'Songti SC', serif;
-$font-body:   'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+// 末位追加系统自带符号字体：兜底 Excel 昵称中的装饰符号（☯ U+262F / ♛ U+265B / ❀ U+2740）。
+// 按字符逐个回退：汉字仍走中文字体，缺字形的符号落到 Segoe UI Symbol / Apple Symbols，零字体文件请求。
+$font-symbol: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', 'Segoe UI Emoji';
+$font-title:  'Noto Serif SC', 'Source Han Serif CN', 'Songti SC', #{$font-symbol}, serif;
+$font-body:   'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', #{$font-symbol}, sans-serif;
 $font-number: 'Inter', 'SF Pro Display', -apple-system, 'Segoe UI', sans-serif;
 
 // —— 布局 ——

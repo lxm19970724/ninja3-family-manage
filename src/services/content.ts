@@ -1,104 +1,104 @@
-/** 内容服务：公告发布 / 置顶 / 动态审核 / 重大变更自动公告 */
+/** 内容服务：公告发布/置顶、动态审核/点赞/评论/发布（真实后端接口） */
 import type { Announcement } from '@/types'
-import { padId } from '@/mock/utils'
-import { useDemo } from '@/stores/demo'
+import * as contentApi from '@/api/content'
+import { refreshDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
+
+export interface Result { ok: boolean; message: string }
 
 function now(): string {
   return new Date().toISOString().slice(0, 16).replace('T', ' ')
 }
 
 /** 发布公告（管理端） */
-export function publishAnnouncement(title: string, content: string, pinned: boolean): boolean {
+export async function publishAnnouncement(title: string, content: string, pinned: boolean): Promise<boolean> {
   if (!can('content', useSession())) return false
-  const demo = useDemo()
-  const item: Announcement = {
-    id: padId('A', demo.announcements.length + 1, 2),
-    kind: '公告',
-    title,
-    content,
-    image: null,
-    pinned,
-    status: 'published',
-    publishedAt: now(),
-    publisher: '烟火',
+  try {
+    await contentApi.publishAnnouncementApi({ title, content, pinned, kind: '公告' })
+    await refreshDemo()
+    return true
+  } catch {
+    return false
   }
-  demo.announcements.unshift(item)
-  return true
 }
 
-/** 重大变更自动公告：任命 / 结算等操作调用，标注 auto */
-export function autoAnnounce(title: string, content: string): void {
-  const demo = useDemo()
-  demo.announcements.unshift({
-    id: padId('A', demo.announcements.length + 1, 2),
-    kind: '通知',
-    title,
-    content,
-    image: null,
-    pinned: false,
-    status: 'published',
-    publishedAt: now(),
-    publisher: '系统',
-    auto: true,
-    tag: '重大变更',
-  })
+/** 重大变更自动公告：后端发布通知类型的公告 */
+export async function autoAnnounce(title: string, content: string): Promise<void> {
+  try {
+    await contentApi.publishAnnouncementApi({
+      title,
+      content,
+      pinned: false,
+      kind: '通知',
+    })
+  } catch {
+    // 自动公告失败不阻断主流程
+  }
 }
 
-export function togglePinned(id: string): boolean {
+export async function togglePinned(id: string, pinned: boolean): Promise<boolean> {
   if (!can('content', useSession())) return false
-  const item = useDemo().announcements.find((entry) => entry.id === id)
-  if (!item) return false
-  item.pinned = !item.pinned
-  return true
+  try {
+    await contentApi.togglePinApi(id, pinned)
+    await refreshDemo()
+    return true
+  } catch {
+    return false
+  }
 }
 
-/** 动态审核：仅改变展示状态（本演示用 likes 归档表达） */
-export function reviewMoment(id: string, approved: boolean): boolean {
+/** 动态审核 */
+export async function reviewMoment(id: string, approved: boolean): Promise<boolean> {
   if (!can('content', useSession())) return false
-  const moment = useDemo().moments.find((entry) => entry.id === id)
-  if (!moment) return false
-  if (approved) moment.likes += 1
-  else moment.content = `[已隐藏] ${moment.content}`
-  return true
+  try {
+    await contentApi.moderateMomentApi(id, approved)
+    await refreshDemo()
+    return true
+  } catch {
+    return false
+  }
 }
 
-/** ===== 成员空间轻交互（T04，写 useDemo() 统一内存态） ===== */
-
-/** 成员点赞动态（my-moments）；二次校验用 can() */
-export function likeMoment(id: string): boolean {
+/** 成员点赞动态 */
+export async function likeMoment(id: string): Promise<boolean> {
   if (!can('my-moments', useSession())) return false
-  const moment = useDemo().moments.find((entry) => entry.id === id)
-  if (!moment) return false
-  moment.likes += 1
-  return true
+  try {
+    await contentApi.likeMomentApi(id)
+    await refreshDemo()
+    return true
+  } catch {
+    return false
+  }
 }
 
-/** 成员评论动态（my-moments） */
-export function commentMoment(id: string, name: string, text: string): boolean {
+/** 成员评论动态 */
+export async function commentMoment(id: string, _name: string, text: string): Promise<boolean> {
   if (!can('my-moments', useSession())) return false
   const trimmed = text.trim()
   if (!trimmed) return false
-  const moment = useDemo().moments.find((entry) => entry.id === id)
-  if (!moment) return false
-  moment.comments.push({ name: name || '成员', text: trimmed })
-  return true
+  try {
+    await contentApi.commentMomentApi(id, trimmed)
+    await refreshDemo()
+    return true
+  } catch {
+    return false
+  }
 }
 
-/** 成员发布动态（my-moments），发布人即当前成员 ID */
-export function publishMoment(memberId: string, text: string): boolean {
+/** 成员发布动态 */
+export async function publishMoment(_memberId: string, text: string): Promise<boolean> {
   if (!can('my-moments', useSession())) return false
   const trimmed = text.trim()
   if (!trimmed) return false
-  const demo = useDemo()
-  demo.moments.unshift({
-    id: padId('P', demo.moments.length + 1, 4),
-    memberId,
-    content: trimmed,
-    images: [],
-    time: now(),
-    likes: 0,
-    comments: [],
-  })
-  return true
+  try {
+    await contentApi.publishMomentApi(trimmed)
+    await refreshDemo()
+    return true
+  } catch {
+    return false
+  }
 }
+
+/** 保留类型占位，兼容个别页面引用 */
+export type { Announcement }
+export { now as serviceNow }

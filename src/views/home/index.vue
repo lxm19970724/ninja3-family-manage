@@ -20,9 +20,12 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .family-home {
-  @include flex-center;
+  @include _mixins.flex-center;
   min-height: 100vh;
-  color: $text-secondary;
+  color: _tokens.$text-secondary;
 }
 </style>

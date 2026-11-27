@@ -39,20 +39,23 @@ const text = computed(() => props.label || props.value)
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .status-tag {
   display: inline-flex;
   align-items: center;
   padding: 2px 10px;
-  border-radius: $radius-pill;
+  border-radius: _tokens.$radius-pill;
   font-size: 12px;
   line-height: 20px;
-  background: rgba($text-muted, .12);
-  color: $text-secondary;
+  background: rgba(_tokens.$text-muted, .12);
+  color: _tokens.$text-secondary;
   white-space: nowrap;
-  &.tone-purple { background: rgba($brand-purple, .12); color: $brand-purple; }
-  &.tone-coral { background: rgba($brand-coral, .14); color: $brand-coral; }
-  &.tone-yellow { background: rgba($brand-yellow, .24); color: darken($brand-yellow, 28%); }
-  &.tone-green { background: rgba($color-success, .12); color: $color-success; }
-  &.tone-blue { background: rgba($color-info, .12); color: $color-info; }
+  &.tone-purple { background: rgba(_tokens.$brand-purple, .12); color: _tokens.$brand-purple; }
+  &.tone-coral { background: rgba(_tokens.$brand-coral, .14); color: _tokens.$brand-coral; }
+  &.tone-yellow { background: rgba(_tokens.$brand-yellow, .24); color: darken(_tokens.$brand-yellow, 28%); }
+  &.tone-green { background: rgba(_tokens.$color-success, .12); color: _tokens.$color-success; }
+  &.tone-blue { background: rgba(_tokens.$color-info, .12); color: _tokens.$color-info; }
 }
 </style>

@@ -48,6 +48,9 @@ withDefaults(defineProps<Props>(), {
 </template>
 
 <style scoped lang="scss">
+
+@use '@/assets/scss/_mixins.scss' as _mixins;
+@use '@/assets/scss/_tokens.scss' as _tokens;
 .feishu-icon {
   display: inline-block;
   vertical-align: -0.15em;
