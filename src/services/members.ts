@@ -1,4 +1,4 @@
-/** 成员服务：任命、称号授予、导入差异确认（真实后端接口） */
+/** 成员服务：任命、身份设置、导入差异确认（真实后端接口） */
 import {
   appointMemberApi, getAttendanceWarnings, getRoleLimits, grantTitleApi,
   importMembersDiffApi, transferLeaderApi, type AttendanceWarning, type RoleLimitItem,
@@ -55,13 +55,13 @@ export async function fetchAttendanceWarnings(): Promise<Map<string, AttendanceW
   }
 }
 
-/** 称号授予 */
+/** 兼容旧称号接口：与统一身份设置完全等价 */
 export async function grantTitle(memberId: string, title: string, operator: string): Promise<ServiceResult> {
-  if (!can('members', useSession())) return { ok: false, message: '当前角色无权授予称号' }
+  if (!can('members', useSession())) return { ok: false, message: '当前角色无权设置身份' }
   try {
     const result = await grantTitleApi(memberId, title, operator)
     await refreshDemo()
-    return { ok: result.ok, message: result.message || `已授予称号「${title}」` }
+    return { ok: result.ok, message: result.message || `已设置为「${title}」` }
   } catch (e) {
     return { ok: false, message: (e as Error).message || '授予失败' }
   }

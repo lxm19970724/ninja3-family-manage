@@ -23,6 +23,25 @@ const approvalOpen = ref(false)
 const userMenuRef = ref<HTMLDetailsElement | null>(null)
 onMounted(() => { void refreshApprovals() })
 
+/** 公告红点：按登录账号隔离记录已读公告 ID，点开抽屉即标记已读；新公告会重新亮红点 */
+const NOTICE_READ_KEY = 'ninja3-notice-read'
+function readNoticeIds(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(NOTICE_READ_KEY) || '{}') as Record<string, string[]>
+    const ids = parsed[session.account || 'guest']
+    return Array.isArray(ids) ? ids.map(String) : []
+  } catch { return [] }
+}
+function saveNoticeIds(ids: string[]): void {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(NOTICE_READ_KEY) || '{}') as Record<string, string[]>
+    parsed[session.account || 'guest'] = ids
+    localStorage.setItem(NOTICE_READ_KEY, JSON.stringify(parsed))
+  } catch { /* 隐私模式下忽略 */ }
+}
+const noticeReadIds = ref<string[]>(readNoticeIds())
+watch(() => session.account, () => { noticeReadIds.value = readNoticeIds() })
+
 /** 头像下拉：点菜单项或路由变化后立即收起，避免跳转后仍遮挡页面 */
 function closeUserMenu(): void {
   if (userMenuRef.value) userMenuRef.value.open = false
@@ -41,8 +60,18 @@ const groups = computed(() => getMenu(session.role).map((group) => ({
 
 const breadcrumb = computed(() => String(route.meta.title ?? '工作台'))
 /** 单屏适配页：内容区不滚动，由页面自身用 flex 撑满视口（数据总览、我的积分、我的队伍、我的战报、我的申请） */
-const isFitPage = computed(() => ['MyOverview', 'Dashboard', 'MyPoints', 'MyTeam', 'MyRecords', 'MyRequests', 'Records', 'Points', 'Members'].includes(String(route.name)))
-const noticeCount = computed(() => demo.announcements.filter((item) => item.status === 'published').length)
+const isFitPage = computed(() => ['MyOverview', 'Dashboard', 'MyPoints', 'MyTeam', 'MyRecords', 'MyRequests', 'Records', 'Points', 'Members', 'Changes'].includes(String(route.name)))
+const publishedNotices = computed(() => demo.announcements.filter((item) => item.status === 'published'))
+/** 未读公告数：已发布且未记入已读集合的公告 */
+const noticeCount = computed(() => publishedNotices.value.filter((item) => !noticeReadIds.value.includes(String(item.id))).length)
+
+/** 打开公告抽屉：把当前全部已发布公告标记为已读，红点随即消失 */
+function openNotices(): void {
+  noticeOpen.value = true
+  const ids = [...new Set([...noticeReadIds.value, ...publishedNotices.value.map((item) => String(item.id))])]
+  noticeReadIds.value = ids
+  saveNoticeIds(ids)
+}
 /** 品牌标识：优先登录信息下发的家族名称，兜底租户快照名 */
 const familyBrand = computed(() => session.familyName || demo.tenant.name || '家族')
 /** 顶栏昵称：登录返回的账号显示名，兜底身份名 */
@@ -85,7 +114,7 @@ function onLogout(): void {
 </script>
 
 <template>
-  <div class="layout" :class="{ 'layout--collapsed': layout.collapsed, 'layout--fit': isFitPage, 'layout--fit-points': ['MyPoints', 'MyRecords', 'MyRequests', 'Records', 'Points', 'Members'].includes(String(route.name)) }">
+  <div class="layout" :class="{ 'layout--collapsed': layout.collapsed, 'layout--fit': isFitPage, 'layout--fit-points': ['MyPoints', 'MyRecords', 'MyRequests', 'Records', 'Points', 'Members', 'Changes'].includes(String(route.name)) }">
     <aside class="layout__sidebar">
       <div class="brand" :class="{ 'brand--collapsed': layout.collapsed }">
         <span class="brand__mark"><BrandMark :size="30" glow /></span>
@@ -133,7 +162,7 @@ function onLogout(): void {
             <AppIcon name="bell" :size="18" />
             <span v-if="approvalItems.length" class="topbar__bell-badge">{{ approvalItems.length > 99 ? '99+' : approvalItems.length }}</span>
           </button>
-          <button type="button" class="topbar__icon-btn" title="最新公告" aria-label="公告" @click="noticeOpen = true">
+          <button type="button" class="topbar__icon-btn" title="最新公告" aria-label="公告" @click="openNotices">
             <AppIcon name="notice" :size="18" />
             <i v-if="noticeCount" class="topbar__bell-dot" />
           </button>
@@ -235,6 +264,13 @@ function onLogout(): void {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /** 内容区水墨背景：忍者必须死3风格，fixed 固定不随滚动；白纱保证白卡片与文字可读。关闭时删除下面 5 行即可 */
+    background-color: _tokens.$bg-page;
+    background-image: linear-gradient(rgba(255, 255, 255, .62), rgba(255, 255, 255, .62)), url('/ninja-ink-bg.webp');
+    background-repeat: no-repeat;
+    background-position: center bottom;
+    background-size: cover;
+    background-attachment: fixed;
   }
 
   &__content {

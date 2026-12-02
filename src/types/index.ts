@@ -46,7 +46,7 @@ export interface Member {
   /** 原 Excel 缺失 → null，UI 显示「—」 */
   job: string | null
   level: number | null
-  /** 家族称号（前端演示合成） */
+  /** 家族身份（族长/副族长/长老/豪杰/精英/新锐/成员） */
   title: string
   /** 可用积分（前端演示合成） */
   points: number
@@ -120,6 +120,47 @@ export interface OverRule {
   missedPenalty?: number
   /** monthEndAbsent：混三判定——单次挑战次数低于该值算请假（<=0 不启用） */
   lowChallenge?: number
+  /** upload：伤害门槛匹配方向。true=伤害低于门槛时命中（低伤害扣分）；默认 false=伤害≥门槛时命中 */
+  damageBelow?: boolean
+
+  // ---- v2 结构化模型 ----
+  /** 模型版本：2=结构化；空=旧版 */
+  specVersion?: number
+  /** MANUAL_BATCH / MANUAL_MEMBER / ON_UPLOAD / ON_MONTH_END */
+  triggerType?: TriggerType
+  /** ABYSS_ROW / ALL_MEMBERS / SPECIFIED_MEMBERS */
+  scope?: RuleScope
+  /** AND（默认）/ OR */
+  conditionJoin?: 'AND' | 'OR'
+  conditions?: RuleCondition[]
+  action?: RuleAction
+  /** PER_REPORT / PER_MONTH / NONE */
+  idempotency?: 'PER_REPORT' | 'PER_MONTH' | 'NONE'
+  memberIds?: string[]
+  validFrom?: string
+  validUntil?: string
+  /** qualifiedMonth 条件的单次伤害达标线 */
+  qualifiedFloor?: number
+}
+
+export type TriggerType = 'MANUAL_BATCH' | 'MANUAL_MEMBER' | 'ON_UPLOAD' | 'ON_MONTH_END'
+export type RuleScope = 'ABYSS_ROW' | 'ALL_MEMBERS' | 'SPECIFIED_MEMBERS'
+export type ConditionField = 'rank' | 'damage' | 'challenges' | 'attendanceMonth' | 'leaveMonth' | 'qualifiedMonth' | 'points' | 'role' | 'status'
+export type ConditionOp = 'gte' | 'lte' | 'gt' | 'lt' | 'eq' | 'ne' | 'between' | 'in'
+
+export interface RuleCondition {
+  field: ConditionField
+  op: ConditionOp
+  value: number | string | number[]
+  value2?: number
+}
+
+export interface RuleAction {
+  mode: 'FIXED' | 'TIER' | 'FORMULA'
+  points?: number
+  tiers?: Tier[]
+  formula?: string
+  cap?: number
 }
 
 export interface PointRule {
@@ -256,7 +297,6 @@ export interface AuditRecord {
 }
 
 export interface Team { id: string; name: string; note: string }
-export interface Title { id: string; name: string; color: string; desc: string }
 export interface AdminAccount {
   account: string
   name: string
@@ -299,7 +339,6 @@ export interface Tenant {
   admin: AdminAccount
   /** 家族自定义权限：积分/兑换按角色开放 + 分发账号拦截 */
   permissions: TenantPermissions
-  titles: Title[]
   teams: Team[]
   members: Member[]
   abyssReport: AbyssReport

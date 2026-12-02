@@ -1,4 +1,4 @@
-/** 成员接口：分页查询、详情、当前成员、任命、称号、差异导入 */
+/** 成员接口：分页查询、详情、当前成员、任命、身份设置、差异导入 */
 import { request } from './http'
 import type { FamilyRole, Member } from '@/types'
 

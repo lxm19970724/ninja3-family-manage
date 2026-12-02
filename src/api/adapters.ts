@@ -17,7 +17,6 @@ import type {
   Tenant,
   AbyssReport,
   Team,
-  Title,
 } from '@/types'
 import type { BackendTenant, BackendTenantConfig } from './tenant'
 import { displayName, splitNameUid } from '@/utils/displayName'
@@ -242,12 +241,6 @@ export function adaptMoment(raw: Record<string, unknown>): Moment {
 }
 
 export function adaptTenant(raw: BackendTenant, config: BackendTenantConfig | null, members: Member[]): Tenant {
-  const titles: Title[] = (config?.titles ?? []).map((t) => ({
-    id: t.id,
-    name: t.name,
-    color: t.color,
-    desc: t.description,
-  }))
   const teams: Team[] = config?.teams ?? []
   return {
     id: raw.id,
@@ -278,7 +271,6 @@ export function adaptTenant(raw: BackendTenant, config: BackendTenantConfig | nu
       pointRoles: (config?.pointRoles ?? []) as Tenant['permissions']['pointRoles'],
       distributedAccounts: config?.distributedAccounts ?? [],
     },
-    titles,
     teams,
     // 以下集合由 loader 在构造 state 时填入，这里给默认值
     members,

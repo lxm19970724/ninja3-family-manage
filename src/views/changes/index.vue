@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 成员变动（画板 13）：全量记录 + 来源标签 + 类型筛选 */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Select } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -14,7 +14,7 @@ const session = useSession()
 const typeFilter = ref('all')
 
 const TYPE_LABEL: Record<string, string> = {
-  init: '初始化', join: '加入', left: '退出', removed: '清退', role: '职位/称号', info: '资料', redeem: '兑换',
+  init: '初始化', join: '加入', left: '退出', removed: '清退', role: '职位/身份', info: '资料', redeem: '兑换',
 }
 const SOURCE_LABEL: Record<string, string> = {
   'import-user': '成员表导入', 'import-abyss': '深渊战绩表导入', 'import-points': '积分导入',
@@ -63,17 +63,48 @@ const columns: DataTableColumn[] = [
   { title: '来源', dataIndex: 'sourceLabel', width: 120 },
   { title: '操作人', dataIndex: 'displayOperator', width: 120 },
 ]
+
+/** 单屏页：每页条数按可用高度自适应，页面与表格都不出现纵向滚动条 */
+const panelRef = ref<HTMLElement | null>(null)
+const pageSize = ref(8)
+let resizeObserver: ResizeObserver | null = null
+
+function fitPageSize(): void {
+  const el = panelRef.value
+  if (!el) return
+  const style = getComputedStyle(el)
+  const padding = parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0')
+  const heightOf = (selector: string): number => el.querySelector(selector)?.getBoundingClientRect().height ?? 0
+  const toolbar = heightOf('.data-table__toolbar')
+  const thead = heightOf('.ant-table-thead')
+  const pagination = heightOf('.ant-pagination')
+  const row = heightOf('.ant-table-tbody tr') || 42
+  // 工具栏下边距 16px + 分页上边距 12px
+  const available = el.clientHeight - padding - toolbar - thead - pagination - 28
+  const next = Math.max(3, Math.min(20, Math.floor(available / row)))
+  if (next !== pageSize.value) pageSize.value = next
+}
+
+onMounted(async () => {
+  await nextTick()
+  fitPageSize()
+  if (panelRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => fitPageSize())
+    resizeObserver.observe(panelRef.value)
+  }
+})
+onBeforeUnmount(() => resizeObserver?.disconnect())
 </script>
 
 <template>
   <main class="changes">
-    <PageHeader title="成员变动" :subtitle="`${session.account || '演示身份'} 视角 · 全量记录 ${demo.changes.length} 条`" eyebrow="CHANGES">
+    <PageHeader title="成员变动" eyebrow="CHANGES">
       <template #actions>
         <Select v-model:value="typeFilter" :options="typeOptions" class="changes__select" />
       </template>
     </PageHeader>
-    <section class="changes__panel">
-      <DataTable :columns="columns" :rows="rows" search-placeholder="搜索成员 / 说明" :page-size="12">
+    <section ref="panelRef" class="changes__panel">
+      <DataTable :columns="columns" :rows="rows" search-placeholder="搜索成员 / 说明" :page-size="pageSize">
         <template #cell="{ column, record }">
           <template v-if="column.dataIndex === 'name'">
             <div class="changes__member">
@@ -97,7 +128,34 @@ const columns: DataTableColumn[] = [
 
 @use '@/assets/scss/_mixins.scss' as _mixins;
 @use '@/assets/scss/_tokens.scss' as _tokens;
-.changes { &__panel { @include _mixins.card; padding: _tokens.$sp-5; } &__select { width: 150px; } &__source { color: _tokens.$text-secondary; font-size: 11px; }
+.changes {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  :deep(.page-header) { flex-shrink: 0; }
+
+  &__panel {
+    @include _mixins.card;
+    display: flex; flex-direction: column; flex: 1; min-height: 0;
+    padding: _tokens.$sp-4;
+
+    // 表格区撑满卡片剩余高度：翻页不跳动，页面与表格都不出滚动条
+    :deep(.data-table),
+    :deep(.ant-table-wrapper),
+    :deep(.ant-spin-nested-loading),
+    :deep(.ant-spin-container),
+    :deep(.ant-table),
+    :deep(.ant-table-container) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    :deep(.data-table__toolbar) { flex-shrink: 0; margin-bottom: _tokens.$sp-3; }
+    :deep(.ant-table-content) { flex: 1; min-height: 0; }
+    :deep(.ant-table-thead > tr > th) { padding: 8px _tokens.$sp-3; }
+    :deep(.ant-table-tbody > tr > td) { padding: 8px _tokens.$sp-3; }
+    :deep(.ant-pagination) { margin: _tokens.$sp-3 0 0; flex-shrink: 0; }
+  }
+  &__select { width: 150px; }
+  &__source { color: _tokens.$text-secondary; font-size: 11px; }
   &__member { display: flex; align-items: center; gap: #{_tokens.$sp-2}; }
 }
 </style>

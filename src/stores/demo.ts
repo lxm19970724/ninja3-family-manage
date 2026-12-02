@@ -5,8 +5,9 @@
  * 页面继续通过 useDemo() 读取同一 reactive 单例，保持组件零改动。
  */
 import { reactive } from 'vue'
-import type { AbyssReport, Role, Tenant } from '@/types'
+import type { AbyssReport, FamilyRole, Role, Tenant } from '@/types'
 import { loadAllData } from '@/api/loader'
+import type { BackendTenantConfig } from '@/api/tenant'
 import type { DemoState } from './state'
 
 export type { DemoState } from './state'
@@ -23,7 +24,7 @@ function emptyTenant(): Tenant {
     plan: '标准版', seats: 0, expireAt: '', status: 'active',
     admin: { account: '', name: '', status: 'active', createdAt: '', lastLogin: '', issuer: '' },
     permissions: { pointRoles: ['leader', 'vice', 'elder'], distributedAccounts: [] },
-    titles: [], teams: [], members: [],
+    teams: [], members: [],
     abyssReport: emptyReport(),
     announcements: [], moments: [], items: [], redemptions: [], rules: [], ledger: [], changes: [], imports: [], audit: [],
   }
@@ -81,6 +82,22 @@ export async function refreshDemo(role: Role = scopeRole): Promise<{ ok: boolean
 /** 重新加载后端数据（替代原「重置演示数据」，真值始终在后端） */
 export async function resetDemo(): Promise<void> {
   await refreshDemo()
+}
+
+/**
+ * 用配置接口的返回值原地更新当前租户配置。
+ * 权限等写操作直接回显最新配置，避免依赖整页刷新。
+ */
+export function applyTenantConfig(config: BackendTenantConfig): void {
+  const tenant = state.tenant
+  tenant.teams = (config.teams ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    note: t.note || '',
+  }))
+  tenant.permissions.pointRoles = (config.pointRoles ?? []) as FamilyRole[]
+  tenant.permissions.distributedAccounts = config.distributedAccounts ?? []
+  state.tenants = [tenant]
 }
 
 /** 清空数据（退出登录时调用，避免残留上一租户信息） */

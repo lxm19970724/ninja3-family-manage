@@ -18,7 +18,7 @@ const session = useSession()
 const router = useRouter()
 const canManage = computed(() => can('points', session))
 
-/** 流水里的操作人账号 → 昵称 + 职位（家族称号），与成员变动页口径一致 */
+/** 流水里的操作人账号 → 昵称 + 职位（家族身份），与成员变动页口径一致 */
 function displayOperator(account: string): string {
   if (!account) return account
   const member = demo.members.find((m) => m.account === account)

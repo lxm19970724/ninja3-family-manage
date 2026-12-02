@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 成员管理（画板 03）：搜索筛选排序 + 任命/称号 + 导入差异确认 + 100 人上限 */
+/** 成员管理（画板 03）：搜索筛选排序 + 任命/身份 + 导入差异确认 + 100 人上限 */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Select, Modal, message, Upload } from 'ant-design-vue'
@@ -44,8 +44,8 @@ const attendanceWarnings = ref<Map<string, AttendanceWarning>>(new Map())
 /** 战绩表拆分预览：展示「昵称（UID：xxx）」拆分后的独立两列 */
 const abyssPreview = computed(() => abyssRows.value.slice(0, 6))
 
-const honoraryIdentities = computed(() => demo.tenant.titles.map((item) => item.name))
-const allIdentities = computed(() => ['族长', '副族长', '长老', ...honoraryIdentities.value, '成员'])
+const HONORARY_IDENTITIES = ['豪杰', '精英']
+const allIdentities = computed(() => ['族长', '副族长', '长老', ...HONORARY_IDENTITIES, '族员'])
 const roleOptions = computed(() => [
   { value: 'all', label: '全部身份' },
   ...allIdentities.value.map((identity) => ({ value: identity, label: identity })),
@@ -57,7 +57,7 @@ const identityOptions = computed(() => {
   if (codes.includes('leader')) list.push('族长')
   if (codes.includes('vice')) list.push('副族长')
   if (codes.includes('elder')) list.push('长老')
-  if (codes.includes('member')) list.push(...honoraryIdentities.value, '成员')
+  if (codes.includes('member')) list.push(...HONORARY_IDENTITIES, '族员')
   return list
 })
 const statusOptions = [
@@ -84,6 +84,17 @@ function identityOf(member: { role: string; title?: string | null }): string {
   return member.title || ROLE_LABEL[member.role as keyof typeof ROLE_LABEL] || member.role
 }
 
+/** 身份排序优先级：族长 → 副族长 → 长老 → 固定荣誉身份 → 成员/其他 */
+function identityRank(member: { role: string; title?: string | null }): number {
+  const identity = identityOf(member)
+  const management = ['族长', '副族长', '长老']
+  const idx = management.indexOf(identity)
+  if (idx >= 0) return idx
+  const honoraryIdx = HONORARY_IDENTITIES.indexOf(identity)
+  if (honoraryIdx >= 0) return management.length + honoraryIdx
+  return management.length + HONORARY_IDENTITIES.length
+}
+
 const rows = computed<Record<string, unknown>[]>(() => {
   // 按 UID 去重：同一账号只保留一条（优先保留在职 / 信息更全的记录）
   const seen = new Set<string>()
@@ -102,11 +113,18 @@ const rows = computed<Record<string, unknown>[]>(() => {
     const query = keyword.value.trim().toLowerCase()
     return !query || [member.name, member.account, member.title, member.team ?? ''].some((value) => value.toLowerCase().includes(query))
   })
-  const sorted = [...list]
-  if (sortDesc.value) {
-    sorted.sort((a, b) =>
-      (attendanceWarnings.value.get(b.account)?.leaveCount ?? 0) - (attendanceWarnings.value.get(a.account)?.leaveCount ?? 0))
-  }
+  /** 排序：身份优先级为主，请假次数在同身份组内作为次要键；退出成员始终排最后 */
+  const sorted = [...list].sort((a, b) => {
+    const statusDiff = (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1)
+    if (statusDiff) return statusDiff
+    const rankDiff = identityRank(a) - identityRank(b)
+    if (rankDiff) return rankDiff
+    if (sortDesc.value) {
+      return (attendanceWarnings.value.get(b.account)?.leaveCount ?? 0)
+        - (attendanceWarnings.value.get(a.account)?.leaveCount ?? 0)
+    }
+    return 0
+  })
   return sorted.map((member) => {
     const warning = attendanceWarnings.value.get(member.account)
     return {
@@ -294,7 +312,7 @@ async function onConfirmImport(): Promise<void> {
 
     <section ref="panelRef" class="members__panel">
       <div class="members__toolbar">
-        <input v-model="keyword" class="members__search" placeholder="搜索昵称 / UID / 称号" />
+        <input v-model="keyword" class="members__search" placeholder="搜索昵称 / UID / 身份" />
         <Select v-model:value="roleFilter" :options="roleOptions" class="members__select" />
         <Select v-model:value="statusFilter" :options="statusOptions" class="members__select" />
         <button type="button" class="members__sort" @click="sortDesc = !sortDesc">请假{{ sortDesc ? '↓' : '↑' }}</button>
@@ -315,11 +333,11 @@ async function onConfirmImport(): Promise<void> {
           <template v-else-if="column.dataIndex === 'attendance'">
             <a-tooltip
               v-if="record.leaveLevel !== 'normal'"
-              :title="`本月请假 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），已达自动扣分线 ${record.leaveThreshold} 次；次数过多可能被家族清退 · 规则：${record.leaveRuleName}`"
+              :title="`本月缺勤 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），已自动扣分 ${record.leaveThreshold} 次；次数过多可能被家族清退`"
             >
               <span class="members__attendance" :class="`is-${record.leaveLevel}`">
                 <i class="members__attendance-dot" />
-                请假 {{ record.leaveCount }} 次
+                缺勤 {{ record.leaveCount }} 次
               </span>
             </a-tooltip>
             <span v-else class="members__muted">—</span>
@@ -428,7 +446,7 @@ async function onConfirmImport(): Promise<void> {
             </ul>
             <p v-if="importDiff.toRemove.length > 8" class="members__upload-hint">… 其余 {{ importDiff.toRemove.length - 8 }} 人</p>
           </div>
-          <p class="members__upload-hint">确认后写入后端；超过 100 人上限将被自动拦截。</p>
+          <p class="members__upload-hint">确认后写入后端。</p>
         </template>
       </div>
     </Modal>

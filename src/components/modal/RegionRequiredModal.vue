@@ -98,7 +98,7 @@ async function submit(): Promise<void> {
       <div class="region-guard__icon" aria-hidden="true">⌖</div>
       <h2>请先完善所在地区</h2>
       <p class="region-guard__lead">
-        家族管理要求：除分发平台账号外，所有成员必须先录入所在省 / 市 / 区县，未录入前无法使用系统。
+        家族管理要求：所有成员必须先录入所在省 / 市 / 区县。
       </p>
       <p class="region-guard__account">
         当前账号：{{ session.account }}<span v-if="session.name"> · {{ session.name }}</span>
@@ -131,7 +131,7 @@ async function submit(): Promise<void> {
       <a-button type="primary" block size="large" :loading="saving" class="region-guard__submit" @click="submit">
         保存并进入系统
       </a-button>
-      <p class="region-guard__note">地区资料会同步到您的成员档案，后续可在个人中心修改。</p>
+      <p class="region-guard__note">地区资料会同步到个人中心，后续可在个人中心修改。</p>
       <button type="button" class="region-guard__logout" @click="onLogout">账号异常？退出登录</button>
     </div>
   </Modal>

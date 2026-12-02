@@ -1,4 +1,4 @@
-/** 租户接口：家族资料、配置、权限、称号、订阅续费、变动/导入/审计 */
+/** 租户接口：家族资料、配置、权限、订阅续费、变动/导入/审计 */
 import { request } from './http'
 import type { ChangeRecord, ImportRecord, AuditRecord } from '@/types'
 
@@ -32,7 +32,6 @@ export interface BackendTenant {
 export interface BackendTenantConfig {
   id: string
   tenantId: string
-  titles: { id: string; name: string; color: string; description: string }[]
   teams: { id: string; name: string; note: string }[]
   pointRoles: string[]
   distributedAccounts: string[]
@@ -60,14 +59,6 @@ export function savePermissions(payload: {
   distributedAccounts: string[]
 }): Promise<BackendTenantConfig> {
   return request<BackendTenantConfig>({ url: '/tenant/permissions', method: 'PATCH', data: payload })
-}
-
-export function addTitle(payload: { name: string; color: string; description: string }): Promise<BackendTenantConfig> {
-  return request<BackendTenantConfig>({ url: '/tenant/titles', method: 'POST', data: payload })
-}
-
-export function deleteTitle(titleId: string): Promise<BackendTenantConfig> {
-  return request<BackendTenantConfig>({ url: `/tenant/titles/${encodeURIComponent(titleId)}`, method: 'DELETE' })
 }
 
 export function getSubscription(): Promise<BackendTenant['subscription']> {

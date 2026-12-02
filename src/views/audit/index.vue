@@ -1,3 +1,11 @@
+<!--
+ * @Author: lixuming
+ * @Date: 2026-11-24 15:23:04
+ * @LastEditors: lixuming 1493311067@qq.com
+ * @LastEditTime: 2026-12-02 14:28:34
+ * @Description: 
+ * @FilePath: \ninja3-family-manage\src\views\audit\index.vue
+-->
 <script setup lang="ts">
 /** 权限与审计（画板 11）：权限矩阵 + 操作日志 */
 import { computed, ref } from 'vue'
@@ -12,13 +20,6 @@ import { useDemo } from '@/stores/demo'
 const demo = useDemo()
 const roleFilter = ref('all')
 const roleOptions = [{ value: 'all', label: '全部角色' }, ...ALL_ROLES.filter((role) => role !== 'dev').map((role) => ({ value: role, label: ROLE_LABEL[role] }))]
-
-const matrix = computed(() => ALL_ROLES.filter((role) => role !== 'dev').map((role) => ({
-  id: role,
-  role: ROLE_LABEL[role],
-  count: ACCESS[role].length,
-  pages: ACCESS[role].join(' · '),
-})))
 
 const logs = computed<Record<string, unknown>[]>(() => demo.audit
   .filter((entry) => roleFilter.value === 'all' || entry.role === roleFilter.value)
@@ -49,17 +50,6 @@ const columns: DataTableColumn[] = [
     </section>
 
     <section class="audit__panel">
-      <h2>角色—菜单权限矩阵</h2>
-      <div class="audit__matrix">
-        <div v-for="row in matrix" :key="row.id" class="audit__matrix-row">
-          <StatusTag :value="row.id" :label="row.role" :tone="row.id === 'leader' ? 'purple' : row.id === 'admin' ? 'blue' : 'gray'" />
-          <span class="font-number">{{ row.count }} 页</span>
-          <p>{{ row.pages }}</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="audit__panel">
       <h2>操作日志</h2>
       <DataTable :columns="columns" :rows="logs" search-placeholder="搜索操作人 / 动作" :page-size="10">
         <template #cell="{ column, record }">
@@ -80,7 +70,5 @@ const columns: DataTableColumn[] = [
   &__select { width: 140px; }
   &__kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: _tokens.$sp-4; margin-bottom: _tokens.$sp-4; }
   &__panel { @include _mixins.card; padding: _tokens.$sp-5; margin-bottom: _tokens.$sp-4; h2 { font-family: _tokens.$font-title; font-size: 16px; margin-bottom: _tokens.$sp-4; } }
-  &__matrix { display: grid; gap: _tokens.$sp-2; }
-  &__matrix-row { display: grid; grid-template-columns: 110px 70px 1fr; align-items: center; gap: _tokens.$sp-3; padding: _tokens.$sp-2 0; border-bottom: 1px solid _tokens.$border-color; p { color: _tokens.$text-muted; font-size: 10px; @include _mixins.ellipsis; } }
 }
 </style>

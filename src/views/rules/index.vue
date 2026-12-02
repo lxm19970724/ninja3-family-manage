@@ -10,9 +10,12 @@ import { can, useSession } from '@/stores/session'
 import { toggleRule, saveRRule, removeRule } from '@/services/points'
 import { loadManageItems, saveItem, removeItem } from '@/services/pointApply'
 import { loadDeductItems, saveDeductItem, removeDeductItem } from '@/services/pointDeduct'
-import type { PointApplyItem, PointDeductItem, PointRule } from '@/types'
+import type {
+  PointApplyItem, PointDeductItem, PointRule, RuleCondition,
+  TriggerType, RuleScope, ConditionField,
+} from '@/types'
 import { formatDamage } from '@/utils/formatNumber'
-import type { PointRulePayload } from '@/api/points'
+import { dryRunRuleApi, type PointRulePayload, type DryRunResult } from '@/api/points'
 
 const demo = useDemo()
 const session = useSession()
@@ -34,86 +37,176 @@ async function onToggle(ruleId: string): Promise<void> {
   else message.error('当前角色无权修改规则')
 }
 
-// ---- 加减分规则编辑（由家族管理配置） ----
+// ---- 加减分规则编辑：v2 分步表单（触发 → 范围 → 条件 → 动作） ----
 const ruleModalOpen = ref(false)
 const editingRuleId = ref<string | null>(null)
 const ruleForm = ref<PointRulePayload>(blankRule())
 const ruleSaving = ref(false)
+const activeStep = ref(0)
+const isV2 = ref(true)
+const dryRunResult = ref<DryRunResult | null>(null)
+const dryRunning = ref(false)
+
+const TRIGGER_LABELS: Record<string, string> = {
+  MANUAL_BATCH: '手动结算（点击结算时对选中战报执行）',
+  MANUAL_MEMBER: '手动选人（管理员指定成员加减分）',
+  ON_UPLOAD: '上传战报时（每次导入自动执行）',
+  ON_MONTH_END: '月末最后一周（按月累计自动执行）',
+}
+const SCOPE_LABELS: Record<string, string> = {
+  ABYSS_ROW: '战报中的成员（逐行匹配）',
+  ALL_MEMBERS: '全体在编成员',
+  SPECIFIED_MEMBERS: '指定成员（下方名单）',
+}
+const FIELD_LABELS: Record<string, string> = {
+  rank: '名次', damage: '单次伤害', challenges: '挑战次数', attendanceMonth: '本月出勤次数',
+  leaveMonth: '本月请假次数', qualifiedMonth: '本月达标次数', points: '当前积分', role: '家族身份', status: '成员状态',
+}
+const OP_LABELS: Record<string, string> = {
+  gte: '≥', lte: '≤', gt: '>', lt: '<', eq: '=', ne: '≠', between: '介于', in: '属于',
+}
+const NUMERIC_FIELDS = new Set(['rank', 'damage', 'challenges', 'attendanceMonth', 'leaveMonth', 'qualifiedMonth', 'points'])
 
 function blankRule(): PointRulePayload {
   return {
-    name: '', description: '', type: 'tier', cond: '', formula: '',
+    name: '', description: '', type: 'manual', cond: '', formula: '',
     points: 0, cap: 0, priority: 10, enabled: true, threshold: undefined,
-    tiers: [], over: undefined,
+    tiers: [], over: {
+      // 保持旧字段以兼容后端实体必填语义
+      rank: 0, minChallenges: 0, points: 0,
+      // v2 配置
+      specVersion: 2, triggerType: 'ON_UPLOAD', scope: 'ABYSS_ROW', conditionJoin: 'AND',
+      conditions: [], action: { mode: 'FIXED', points: 0 }, idempotency: 'PER_REPORT',
+    },
   }
 }
 
 function openRuleModal(rule?: PointRule): void {
   if (!canManage.value) { message.warning('当前角色无权修改积分规则'); return }
   editingRuleId.value = rule?.id ?? null
-  ruleForm.value = rule
-    ? {
-        id: rule.id, name: rule.name, description: rule.desc, type: rule.type,
-        cond: rule.cond, formula: rule.formula, points: rule.points, cap: rule.cap,
-        priority: rule.priority, enabled: rule.enabled, threshold: rule.threshold,
-        tiers: rule.tiers?.map((t) => ({ ...t })), over: rule.over ? { ...rule.over } : undefined,
-      }
-    : blankRule()
+  dryRunResult.value = null
+  activeStep.value = 0
+  if (!rule) {
+    isV2.value = true
+    ruleForm.value = blankRule()
+  } else {
+    const over = rule.over ? { ...rule.over } : undefined
+    const v2 = over?.specVersion === 2
+    isV2.value = v2
+    ruleForm.value = {
+      id: rule.id, name: rule.name, description: rule.desc, type: rule.type,
+      cond: rule.cond, formula: rule.formula, points: rule.points, cap: rule.cap,
+      priority: rule.priority, enabled: rule.enabled, threshold: rule.threshold,
+      tiers: rule.tiers?.map((t) => ({ ...t })), over,
+    }
+    if (!v2) {
+      // 旧规则：保留原字段，表单按旧模式展示，保存时不升级
+      ruleForm.value.over = over ?? { rank: 0, minChallenges: 0, points: 0 }
+    }
+  }
   ruleModalOpen.value = true
 }
 
-function addTier(): void {
-  if (!ruleForm.value.tiers) ruleForm.value.tiers = []
-  ruleForm.value.tiers.push({ from: 1, to: 10, points: 0 })
+// ---- v2 表单操作 ----
+function v2Over() {
+  if (!ruleForm.value.over) ruleForm.value.over = { rank: 0, minChallenges: 0, points: 0, specVersion: 2 }
+  if (!ruleForm.value.over.conditions) ruleForm.value.over.conditions = []
+  if (!ruleForm.value.over.action) ruleForm.value.over.action = { mode: 'FIXED', points: 0 }
+  return ruleForm.value.over
 }
-function removeTier(index: number): void { ruleForm.value.tiers?.splice(index, 1) }
-function addOver(): void {
-  ruleForm.value.over = { rank: 60, minChallenges: 10, points: 0 }
+function addCondition(): void {
+  v2Over().conditions!.push({ field: 'damage', op: 'lt', value: 0 })
+}
+function removeCondition(index: number): void { v2Over().conditions!.splice(index, 1) }
+function setTrigger(trigger: TriggerType): void { v2Over().triggerType = trigger }
+function setScope(scope: RuleScope): void { v2Over().scope = scope }
+function setActionMode(mode: 'FIXED' | 'TIER' | 'FORMULA'): void {
+  const action = v2Over().action!
+  action.mode = mode
+  if (mode === 'TIER' && !action.tiers?.length) action.tiers = [{ from: 1, to: 10, points: 0 }]
+  if (mode === 'FORMULA' && !action.formula) action.formula = 'damage/1000000'
+}
+function addActionTier(): void {
+  const action = v2Over().action!
+  if (!action.tiers) action.tiers = []
+  action.tiers.push({ from: 1, to: 10, points: 0 })
+}
+function removeActionTier(index: number): void { v2Over().action!.tiers?.splice(index, 1) }
+function onConditionFieldChange(c: RuleCondition, index: number): void {
+  if (NUMERIC_FIELDS.has(c.field)) c.value = 0
+  else c.value = ''
+  if (c.op === 'between' && c.value2 == null) c.value2 = 0
+  void index
 }
 
-// ---- 自动触发配置（存于规则的 over 对象） ----
-const autoTrigger = computed(() => ruleForm.value.over?.trigger ?? '')
-function setAutoTrigger(trigger: '' | 'upload' | 'monthEnd' | 'monthEndAbsent'): void {
-  if (!trigger) {
-    if (ruleForm.value.over?.trigger) delete ruleForm.value.over.trigger
-    return
-  }
-  if (!ruleForm.value.over) ruleForm.value.over = { rank: 0, minChallenges: 0, points: 0 }
-  ruleForm.value.over.trigger = trigger
-  if (trigger === 'monthEnd') {
-    if (ruleForm.value.over.damageFloor == null) ruleForm.value.over.damageFloor = 0
-    if (ruleForm.value.over.qualifiedTimes == null) ruleForm.value.over.qualifiedTimes = 4
-    if (ruleForm.value.over.bonus == null) ruleForm.value.over.bonus = 10
-  } else if (trigger === 'monthEndAbsent') {
-    if (ruleForm.value.over.missedTimes == null) ruleForm.value.over.missedTimes = 2
-    if (ruleForm.value.over.missedPenalty == null) ruleForm.value.over.missedPenalty = 10
-    if (ruleForm.value.over.lowChallenge == null) ruleForm.value.over.lowChallenge = 10
-  }
+function isAutoRule(rule: PointRule): boolean {
+  const o = rule.over
+  if (o?.specVersion === 2) return !!o.triggerType && !o.triggerType.startsWith('MANUAL')
+  return !!o?.trigger
 }
-function isAutoRule(rule: PointRule): boolean { return !!rule.over?.trigger }
 function triggerLabel(rule: PointRule): string {
-  return rule.over?.trigger === 'upload' ? '上传即结算'
-    : rule.over?.trigger === 'monthEnd' ? '月末出勤'
-      : rule.over?.trigger === 'monthEndAbsent' ? '请假自动扣分' : ''
+  const o = rule.over
+  if (o?.specVersion === 2) return TRIGGER_LABELS[o.triggerType ?? '']?.split('（')[0] ?? '自定义规则'
+  if (o?.trigger === 'upload') return o.damageBelow ? '上传·低伤害扣分' : '上传即结算'
+  return o?.trigger === 'monthEnd' ? '月末出勤' : o?.trigger === 'monthEndAbsent' ? '请假自动扣分' : '手动结算'
+}
+function describeRule(rule: PointRule): string {
+  const o = rule.over
+  if (o?.specVersion === 2) {
+    const conds = (o.conditions ?? []).map((c) => `${FIELD_LABELS[c.field] ?? c.field} ${OP_LABELS[c.op] ?? c.op} ${c.value}${c.op === 'between' ? `~${c.value2 ?? 0}` : ''}`).join(o.conditionJoin === 'OR' ? ' 或 ' : ' 且 ')
+    const a = o.action
+    const act = a?.mode === 'TIER'
+      ? (a.tiers ?? []).map((t) => `${t.from}-${t.to}名→${t.points}分`).join(' / ')
+      : a?.mode === 'FORMULA' ? `公式 ${a.formula}` : `${a?.points ?? 0} 分`
+    return [conds && `当 ${conds}`, act && `则 ${act}`].filter(Boolean).join('，') || '未配置条件与动作'
+  }
+  if (o?.trigger === 'monthEnd') return `伤害 ≥ ${formatDamage(o.damageFloor ?? 0)} · 本月达 ${o.qualifiedTimes ?? 4} 次 → ${o.bonus ?? 0} 分`
+  if (o?.trigger === 'monthEndAbsent') return `本月请假 ≥ ${o.missedTimes ?? 2} 次 → -${Math.abs(o.missedPenalty ?? 0)} 分`
+  if (rule.threshold) return `伤害 ${o?.damageBelow ? '<' : '≥'} ${formatDamage(rule.threshold)} → ${rule.points} 分`
+  if (rule.tiers?.length) return rule.tiers.map((t) => `${t.from}-${t.to}名→${t.points}分`).join(' / ')
+  return `固定 ${rule.points} 分`
+}
+
+async function runDryRun(): Promise<void> {
+  if (!editingRuleId.value) { message.warning('请先保存规则后再试算'); return }
+  dryRunning.value = true
+  try {
+    dryRunResult.value = await dryRunRuleApi(editingRuleId.value)
+    message.success(`试算完成：命中 ${dryRunResult.value.hits.length} 人`)
+  } catch {
+    message.error('试算失败')
+  } finally { dryRunning.value = false }
 }
 
 async function saveRule(): Promise<void> {
   const form = ruleForm.value
   if (!form.name.trim()) { message.warning('请填写规则名称'); return }
-  if (form.type === 'abyss' && !autoTrigger.value && (!form.threshold || form.threshold < 1)) {
-    message.warning('请填写应出勤次数（如每周五深渊每月 4 次）'); return
-  }
-  if (autoTrigger.value === 'monthEnd' && form.over) {
-    if (!form.over.damageFloor || form.over.damageFloor < 1) { message.warning('请填写伤害达标线'); return }
-    if (!form.over.qualifiedTimes || form.over.qualifiedTimes < 1) { message.warning('请填写本月需达标次数'); return }
-    if (!form.over.bonus) { message.warning('请填写达标奖励分（非 0）'); return }
-  }
-  if (autoTrigger.value === 'monthEndAbsent' && form.over) {
-    if (!form.over.missedTimes || form.over.missedTimes < 1) { message.warning('请填写请假次数（如 2 次）'); return }
-    if (form.over.missedPenalty == null || Math.abs(form.over.missedPenalty) < 1) { message.warning('请填写扣分分值（如 10，即 -10 分）'); return }
-  }
-  if (!form.tiers?.length && !form.over && form.type !== 'damage' && form.type !== 'manual' && form.type !== 'abyss') {
-    message.warning('请至少配置一个名次区间或超越奖励'); return
+  if (isV2.value) {
+    const o = v2Over()
+    if (!o.triggerType) { message.warning('请选择触发方式'); return }
+    if (!o.scope) { message.warning('请选择作用范围'); return }
+    if (o.scope === 'SPECIFIED_MEMBERS' && !o.memberIds?.length) { message.warning('请至少选择一名指定成员'); return }
+    const action = o.action!
+    if (action.mode === 'FIXED' && (!action.points || action.points === 0)) { message.warning('固定分值不能为 0'); return }
+    if (action.mode === 'TIER' && !action.tiers?.length) { message.warning('请配置至少一个名次区间'); return }
+    if (action.mode === 'FORMULA' && !action.formula?.trim()) { message.warning('请填写计算公式'); return }
+    form.type = 'manual'
+    form.cond = (o.conditions ?? []).map((c) => `${FIELD_LABELS[c.field] ?? c.field}${OP_LABELS[c.op] ?? c.op}${c.value}`).join(o.conditionJoin === 'OR' ? ' 或 ' : ' 且 ')
+    form.formula = action.mode === 'FORMULA' ? action.formula ?? '' : ''
+    form.points = action.mode === 'FIXED' ? action.points ?? 0 : 0
+    form.tiers = action.mode === 'TIER' ? action.tiers : []
+    form.threshold = undefined
+  } else {
+    const o = form.over
+    if (o?.trigger === 'monthEnd') {
+      if (!o.damageFloor || o.damageFloor < 1) { message.warning('请填写伤害达标线'); return }
+      if (!o.qualifiedTimes || o.qualifiedTimes < 1) { message.warning('请填写本月需达标次数'); return }
+      if (!o.bonus) { message.warning('请填写达标奖励分'); return }
+    }
+    if (o?.trigger === 'monthEndAbsent') {
+      if (!o.missedTimes || o.missedTimes < 1) { message.warning('请填写请假次数'); return }
+      if (!o.missedPenalty || Math.abs(o.missedPenalty) < 1) { message.warning('请填写扣分分值'); return }
+    }
   }
   ruleSaving.value = true
   try {
@@ -219,7 +312,7 @@ async function toggleDeductItem(item: PointDeductItem): Promise<void> {
         <h2>加减分规则</h2>
         <button type="button" class="rules__primary" @click="openRuleModal()">+ 新建规则</button>
       </div>
-      <p class="rules__hint">规则可设为手动结算或自动触发：上传即结算（每次导入按优先级自动命中和加减分）、月末出勤奖励（本月最后周五上传后按当月伤害达标次数自动发分）、月末请假扣分（未参与或混三计入请假，达阈值自动扣分）。分值为负数即为减分。</p>
+      <p class="rules__hint">规则由「触发方式 + 作用范围 + 条件 + 动作」四段自由组合：手动结算、上传战报时、月末最后一周均可配置；条件支持名次、伤害、出勤、请假等字段；分值为负数即减分。保存后可试算当前战报，命中结果与正式结算一致。</p>
     </section>
 
     <section v-if="canManage" class="rules__panel">
@@ -287,102 +380,123 @@ async function toggleDeductItem(item: PointDeductItem): Promise<void> {
           </div>
         </header>
         <div class="rules__meta">
-          <StatusTag :value="rule.type" :label="rule.type === 'tier' ? '名次区间' : rule.type === 'damage' ? '伤害门槛' : rule.type === 'abyss' ? '出勤' : rule.type === 'rank' ? '排名积分' : '人工'" :tone="rule.enabled ? 'purple' : 'gray'" />
-          <StatusTag v-if="isAutoRule(rule)" value="auto" :label="triggerLabel(rule)" tone="green" />
-          <span>条件：<code>{{ rule.cond }}</code></span>
-          <span>公式：<code>{{ rule.formula }}</code></span>
+          <StatusTag v-if="rule.over?.specVersion === 2" value="v2" label="结构化" tone="purple" />
+          <StatusTag v-else :value="rule.type" :label="rule.type === 'tier' ? '名次区间' : rule.type === 'damage' ? '伤害门槛' : rule.type === 'abyss' ? '出勤' : rule.type === 'rank' ? '排名积分' : '人工'" :tone="rule.enabled ? 'purple' : 'gray'" />
+          <StatusTag :value="isAutoRule(rule) ? 'auto' : 'manual'" :label="triggerLabel(rule)" :tone="isAutoRule(rule) ? 'green' : 'gray'" />
           <span>优先级：{{ rule.priority }}</span>
         </div>
-        <div v-if="rule.tiers" class="rules__tiers">
-          <span v-for="tier in rule.tiers" :key="tier.from" class="rules__tier">名次 {{ tier.from }}–{{ tier.to }} → {{ tier.points }} 分</span>
-        </div>
-        <div v-if="rule.over && !rule.over.trigger" class="rules__tiers">
-          <span class="rules__tier">名次 > {{ rule.over.rank }} 且挑战 ≥ {{ rule.over.minChallenges }} → {{ rule.over.points }} 分</span>
-        </div>
-        <div v-if="rule.threshold" class="rules__tiers">
-          <span class="rules__tier">{{ rule.type === 'abyss' ? `应出勤 ${rule.threshold} 次 / 周期` : `伤害 ≥ ${formatDamage(rule.threshold)} 才参与名次奖励` }}</span>
-        </div>
-        <div v-if="rule.over?.trigger === 'monthEnd'" class="rules__tiers">
-          <span class="rules__tier">伤害 ≥ {{ formatDamage(rule.over.damageFloor ?? 0) }} 记一次达标 · 本月达 {{ rule.over.qualifiedTimes ?? 4 }} 次 → {{ rule.over.bonus ?? 0 }} 分</span>
-        </div>
-        <div v-if="rule.over?.trigger === 'monthEndAbsent'" class="rules__tiers">
-          <span class="rules__tier">本月请假（未参与 / 挑战 &lt; {{ rule.over.lowChallenge ?? 10 }}）≥ {{ rule.over.missedTimes ?? 2 }} 次 → -{{ Math.abs(rule.over.missedPenalty ?? 0) }} 分</span>
-        </div>
-        <p v-if="!rule.tiers?.length && !rule.over && !rule.threshold" class="rules__hint">固定加减 {{ rule.points }} 分，可在家族管理中修改。</p>
+        <p class="rules__rule-desc">{{ describeRule(rule) }}</p>
       </article>
     </section>
 
-    <Modal v-model:open="ruleModalOpen" :title="editingRuleId ? '编辑加减分规则' : '新建加减分规则'" ok-text="保存" :confirm-loading="ruleSaving" width="620px" @ok="saveRule">
-      <div class="rules__form">
-        <label class="rules__field"><span>规则名称</span><Input v-model:value="ruleForm.name" placeholder="如：排名积分 / 全勤加分" /></label>
-        <label class="rules__field"><span>说明</span><Input v-model:value="ruleForm.description" placeholder="规则说明（选填）" /></label>
-        <div class="rules__field-row">
-          <label class="rules__field"><span>类型</span>
-            <select v-model="ruleForm.type" class="rules__select">
-              <option value="tier">名次区间</option>
-              <option value="rank">排名积分</option>
-              <option value="damage">伤害门槛</option>
-              <option value="abyss">出勤</option>
-              <option value="manual">固定加减分</option>
-            </select>
+    <Modal v-model:open="ruleModalOpen" :title="editingRuleId ? '编辑加减分规则' : '新建加减分规则'" ok-text="保存" :confirm-loading="ruleSaving" width="720px" @ok="saveRule">
+      <div class="rules__wizard">
+        <div class="rules__steps">
+          <button v-for="(label, i) in ['基本信息', '触发与范围', '条件', '执行动作']" :key="label" type="button"
+                  :class="{ 'is-active': activeStep === i, 'is-done': activeStep > i }" @click="activeStep = i">
+            <span>{{ i + 1 }}</span>{{ label }}
+          </button>
+        </div>
+
+        <div v-if="activeStep === 0" class="rules__step">
+          <label class="rules__field"><span>规则名称</span><Input v-model:value="ruleForm.name" placeholder="如：深渊伤害不达标自动扣分" /></label>
+          <label class="rules__field"><span>说明</span><Input v-model:value="ruleForm.description" placeholder="规则用途说明（选填）" /></label>
+          <div class="rules__field-row">
+            <label class="rules__field"><span>优先级（大者先命中）</span><InputNumber v-model:value="ruleForm.priority" :min="0" style="width:100%" /></label>
+            <label class="rules__field"><span>状态</span>
+              <select v-model="ruleForm.enabled" class="rules__select"><option :value="true">启用</option><option :value="false">停用</option></select>
+            </label>
+          </div>
+          <p class="rules__hint">旧版规则（非结构化）在此处编辑时保留原有配置，不会自动升级。</p>
+        </div>
+
+        <div v-if="activeStep === 1" class="rules__step">
+          <p class="rules__field-title">触发方式</p>
+          <div class="rules__choice-grid">
+            <button v-for="(label, key) in TRIGGER_LABELS" :key="key" type="button"
+                    :class="{ 'is-active': v2Over().triggerType === key }" @click="setTrigger(key as TriggerType)">{{ label }}</button>
+          </div>
+          <p class="rules__field-title">作用范围</p>
+          <div class="rules__choice-grid">
+            <button v-for="(label, key) in SCOPE_LABELS" :key="key" type="button"
+                    :class="{ 'is-active': v2Over().scope === key }" @click="setScope(key as RuleScope)">{{ label }}</button>
+          </div>
+          <label v-if="v2Over().scope === 'SPECIFIED_MEMBERS'" class="rules__field">
+            <span>指定成员 UID（逗号分隔）</span>
+            <Input :value="(v2Over().memberIds ?? []).join(', ')"
+                   placeholder="如：123456, 234567"
+                   @update:value="(v: string) => v2Over().memberIds = v.split(/[,，]/).map(x => x.trim()).filter(Boolean)" />
           </label>
-          <label class="rules__field"><span>优先级（大者先命中）</span><InputNumber v-model:value="ruleForm.priority" :min="0" style="width:100%" /></label>
-          <label class="rules__field"><span>固定分值（负数为减分）</span><InputNumber v-model:value="ruleForm.points" style="width:100%" /></label>
-        </div>
-        <div class="rules__field-row">
-          <label class="rules__field"><span>条件描述</span><Input v-model:value="ruleForm.cond" placeholder="如：名次 1–10" /></label>
-          <label class="rules__field"><span>公式描述</span><Input v-model:value="ruleForm.formula" placeholder="如：+50 分" /></label>
-        </div>
-        <label class="rules__field"><span>{{ ruleForm.type === 'abyss' ? '应出勤次数' : '伤害门槛（选填，单位点伤害）' }}</span><InputNumber v-model:value="ruleForm.threshold" :min="0" style="width:100%" :placeholder="ruleForm.type === 'abyss' ? '如：4' : undefined" /><small v-if="ruleForm.type === 'abyss'" class="rules__help">按一个统计周期填写，例如深渊每周五一次，一个月约 4 次。</small></label>
-
-        <div class="rules__sub rules__sub--auto">
-          <div class="rules__sub-head"><strong>自动触发</strong></div>
-          <div class="rules__auto-opts">
-            <button type="button" :class="{ 'is-active': autoTrigger === '' }" @click="setAutoTrigger('')">手动结算（接口保留）</button>
-            <button type="button" :class="{ 'is-active': autoTrigger === 'upload' }" @click="setAutoTrigger('upload')">上传即加分</button>
-            <button type="button" :class="{ 'is-active': autoTrigger === 'monthEnd' }" @click="setAutoTrigger('monthEnd')">月末出勤奖励</button>
-            <button type="button" :class="{ 'is-active': autoTrigger === 'monthEndAbsent' }" @click="setAutoTrigger('monthEndAbsent')">请假自动扣分</button>
+          <div class="rules__field-row">
+            <label class="rules__field"><span>条件组合</span>
+              <select v-model="v2Over().conditionJoin" class="rules__select"><option value="AND">同时满足（AND）</option><option value="OR">任一满足（OR）</option></select>
+            </label>
+            <label class="rules__field"><span>幂等粒度</span>
+              <select v-model="v2Over().idempotency" class="rules__select">
+                <option value="PER_REPORT">每份战报一次（同日重传回滚重算）</option>
+                <option value="PER_MONTH">每月一次</option>
+                <option value="NONE">不限制（手动触发）</option>
+              </select>
+            </label>
           </div>
-          <p class="rules__help">上传即加分：每次导入战报按优先级自动命中；月末出勤奖励：本月最后周五上传后按达标次数发分；请假自动扣分：每次上传都按本月累计出勤判断，未参与或混三（挑战次数低于阈值）计入请假，达到次数即扣分，每人每月只扣一次。</p>
-          <div v-if="autoTrigger === 'monthEnd'" class="rules__auto-fields">
-            <label class="rules__field"><span>单次伤害达标线</span><InputNumber v-model:value="ruleForm.over!.damageFloor" :min="1" style="width:100%" /><small class="rules__help">伤害 ≥ 该值记一次达标，如 44000000。</small></label>
-            <label class="rules__field"><span>本月需达标次数</span><InputNumber v-model:value="ruleForm.over!.qualifiedTimes" :min="1" style="width:100%" /><small class="rules__help">每周五一次，一个月约 4 次。</small></label>
-            <label class="rules__field"><span>达标奖励分（负数为减分）</span><InputNumber v-model:value="ruleForm.over!.bonus" style="width:100%" /></label>
-          </div>
-          <div v-if="autoTrigger === 'monthEndAbsent'" class="rules__auto-fields">
-            <label class="rules__field"><span>请假次数（x）</span><InputNumber v-model:value="ruleForm.over!.missedTimes" :min="1" style="width:100%" /><small class="rules__help">本月请假达到该次数即扣分。请假 = 未参与（缺席/不在名单）+ 混三，如填 2。</small></label>
-            <label class="rules__field"><span>混三判定：挑战次数低于</span><InputNumber v-model:value="ruleForm.over!.lowChallenge" :min="0" style="width:100%" /><small class="rules__help">单次挑战次数低于该值算请假，如填 10；填 0 表示不按混三判定。</small></label>
-            <label class="rules__field"><span>扣分分值（-xx）</span><InputNumber v-model:value="ruleForm.over!.missedPenalty" :min="1" style="width:100%" /><small class="rules__help">填写正数，例如 10 表示扣 10 分（-10）。</small></label>
+          <div class="rules__field-row">
+            <label class="rules__field"><span>生效开始（选填）</span><Input v-model:value="v2Over().validFrom" placeholder="2026-12-01" /></label>
+            <label class="rules__field"><span>生效结束（选填）</span><Input v-model:value="v2Over().validUntil" placeholder="2026-12-31" /></label>
           </div>
         </div>
 
-        <div class="rules__sub">
-          <div class="rules__sub-head"><strong>名次区间</strong><button type="button" @click="addTier">+ 添加区间</button></div>
-          <div v-for="(tier, index) in ruleForm.tiers" :key="index" class="rules__tier-row">
-            <span>名次</span>
-            <InputNumber v-model:value="tier.from" :min="1" />
-            <span>—</span>
-            <InputNumber v-model:value="tier.to" :min="1" />
-            <span>→</span>
-            <InputNumber v-model:value="tier.points" />
-            <span>分</span>
-            <button type="button" class="is-danger" @click="removeTier(index)">删除</button>
+        <div v-if="activeStep === 2" class="rules__step">
+          <div class="rules__sub-head"><strong>条件列表</strong><button type="button" @click="addCondition">+ 添加条件</button></div>
+          <p class="rules__help">留空表示对所有对象生效。字段取自战报行与当月累计统计，分值为负数即减分。</p>
+          <div v-for="(c, index) in v2Over().conditions" :key="index" class="rules__condition-row">
+            <select :value="c.field" class="rules__select" @change="(e: Event) => { c.field = (e.target as HTMLSelectElement).value as ConditionField; onConditionFieldChange(c, index) }">
+              <option v-for="(label, key) in FIELD_LABELS" :key="key" :value="key">{{ label }}</option>
+            </select>
+            <select v-model="c.op" class="rules__select">
+              <option v-for="(label, key) in OP_LABELS" :key="key" :value="key">{{ label }}</option>
+            </select>
+            <InputNumber :value="Number(c.value)" @update:value="(v) => c.value = Number(v ?? 0)" />
+            <template v-if="c.op === 'between'">
+              <span>~</span><InputNumber :value="Number(c.value2 ?? 0)" @update:value="(v) => c.value2 = Number(v ?? 0)" />
+            </template>
+            <button type="button" class="is-danger" @click="removeCondition(index)">删除</button>
           </div>
-          <p v-if="!ruleForm.tiers?.length" class="rules__hint">暂无区间，可添加「第 1–10 名 → 50 分」这样的配置。</p>
+          <p v-if="!v2Over().conditions?.length" class="rules__hint">暂无条件，规则将对作用范围内所有对象生效。</p>
         </div>
 
-        <div v-if="!autoTrigger" class="rules__sub">
-          <div class="rules__sub-head"><strong>超越奖励</strong><button v-if="!ruleForm.over" type="button" @click="addOver">+ 添加</button><button v-else type="button" class="is-danger" @click="ruleForm.over = undefined">删除</button></div>
-          <div v-if="ruleForm.over" class="rules__tier-row">
-            <span>名次 ></span>
-            <InputNumber v-model:value="ruleForm.over.rank" :min="0" />
-            <span>且挑战 ≥</span>
-            <InputNumber v-model:value="ruleForm.over.minChallenges" :min="0" />
-            <span>→</span>
-            <InputNumber v-model:value="ruleForm.over.points" />
-            <span>分</span>
+        <div v-if="activeStep === 3" class="rules__step">
+          <p class="rules__field-title">执行动作</p>
+          <div class="rules__choice-grid">
+            <button type="button" :class="{ 'is-active': v2Over().action!.mode === 'FIXED' }" @click="setActionMode('FIXED')">固定分值</button>
+            <button type="button" :class="{ 'is-active': v2Over().action!.mode === 'TIER' }" @click="setActionMode('TIER')">名次区间分值</button>
+            <button type="button" :class="{ 'is-active': v2Over().action!.mode === 'FORMULA' }" @click="setActionMode('FORMULA')">公式计算</button>
           </div>
-          <p v-else class="rules__hint">按名次靠后但挑战达标的情况追加奖励分。</p>
+          <label v-if="v2Over().action!.mode === 'FIXED'" class="rules__field"><span>分值（负数为减分）</span><InputNumber v-model:value="v2Over().action!.points" style="width:100%" /></label>
+          <div v-if="v2Over().action!.mode === 'TIER'">
+            <div class="rules__sub-head"><strong>名次区间</strong><button type="button" @click="addActionTier">+ 添加区间</button></div>
+            <div v-for="(tier, index) in v2Over().action!.tiers" :key="index" class="rules__condition-row">
+              <span>名次</span><InputNumber v-model:value="tier.from" :min="1" /><span>—</span><InputNumber v-model:value="tier.to" :min="1" />
+              <span>→</span><InputNumber v-model:value="tier.points" /><span>分</span>
+              <button type="button" class="is-danger" @click="removeActionTier(index)">删除</button>
+            </div>
+          </div>
+          <label v-if="v2Over().action!.mode === 'FORMULA'" class="rules__field">
+            <span>计算公式</span><Input v-model:value="v2Over().action!.formula" placeholder="如：damage/1000000" />
+            <small class="rules__help">可用字段：damage / rank / challenges / attendanceMonth / leaveMonth / points；仅支持 + - * / 与括号。</small>
+          </label>
+          <label class="rules__field"><span>单次分值上限（选填，绝对值）</span><InputNumber v-model:value="v2Over().action!.cap" :min="0" style="width:100%" /></label>
+
+          <div class="rules__dryrun">
+            <button type="button" :disabled="dryRunning || !editingRuleId" @click="runDryRun">试算当前战报</button>
+            <span v-if="!editingRuleId" class="rules__help">保存后可试算，不会写入任何积分。</span>
+          </div>
+          <div v-if="dryRunResult" class="rules__dryrun-result">
+            <strong>命中 {{ dryRunResult.hits.length }} 人 · 合计 {{ dryRunResult.totalPoints }} 分</strong>
+            <div v-for="hit in dryRunResult.hits.slice(0, 12)" :key="hit.uid" class="rules__dryrun-hit">
+              <span>#{{ hit.rank }} {{ hit.name }}（{{ hit.uid }}）</span><span :class="hit.points < 0 ? 'is-minus' : 'is-plus'">{{ hit.points > 0 ? '+' : '' }}{{ hit.points }} 分</span>
+            </div>
+            <p v-if="dryRunResult.hits.length > 12" class="rules__help">… 其余 {{ dryRunResult.hits.length - 12 }} 人</p>
+          </div>
         </div>
       </div>
     </Modal>
@@ -430,11 +544,23 @@ async function toggleDeductItem(item: PointDeductItem): Promise<void> {
   &__help { display: block; margin-top: _tokens.$sp-1; font-size: 11px; color: _tokens.$text-muted; line-height: 1.6; }
   &__sub--auto { border-color: rgba(_tokens.$brand-purple, .35); background: rgba(_tokens.$brand-purple, .03); }
   &__auto-opts { display: flex; gap: _tokens.$sp-2; margin-bottom: _tokens.$sp-2; button { padding: 5px 12px; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; background: _tokens.$card-white; color: _tokens.$text-secondary; font-size: 12px; &.is-active { border-color: _tokens.$brand-purple; background: _tokens.$brand-purple; color: _tokens.$text-inverse; } } }
-  &__auto-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: _tokens.$sp-3; margin-top: _tokens.$sp-3; padding-top: _tokens.$sp-3; border-top: 1px dashed _tokens.$border-color; }
+  &__auto-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: _tokens.$sp-3; margin-top: _tokens.$sp-3; padding-top: _tokens.$sp-3; border-top: 1px dashed _tokens.$border-color; &--single { grid-template-columns: 1fr; } }
   &__field-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: _tokens.$sp-3; }
   &__select { width: 100%; padding: 6px 8px; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; background: _tokens.$card-white; color: _tokens.$text-primary; font-size: 12px; }
   &__sub { margin-top: _tokens.$sp-3; padding: _tokens.$sp-3; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; }
   &__sub-head { @include _mixins.flex-between; margin-bottom: _tokens.$sp-2; strong { font-size: 12px; } button { padding: 3px 8px; border-radius: _tokens.$radius-sm; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; font-size: 11px; &.is-danger { color: _tokens.$color-danger; background: rgba(_tokens.$color-danger, .08); } } }
   &__tier-row { display: flex; align-items: center; gap: _tokens.$sp-2; margin-bottom: _tokens.$sp-2; font-size: 11px; color: _tokens.$text-secondary; :deep(.ant-input-number) { width: 90px; } button { padding: 3px 8px; border-radius: _tokens.$radius-sm; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; font-size: 11px; &.is-danger { color: _tokens.$color-danger; background: rgba(_tokens.$color-danger, .08); } } }
+
+  // ---- v2 分步表单 ----
+  &__rule-desc { margin: _tokens.$sp-2 0 0; padding: _tokens.$sp-2 _tokens.$sp-3; border-radius: _tokens.$radius-md; background: rgba(_tokens.$brand-purple, .06); color: _tokens.$text-secondary; font-size: 12px; line-height: 1.6; }
+  &__wizard { min-height: 320px; }
+  &__steps { display: flex; gap: _tokens.$sp-1; margin-bottom: _tokens.$sp-4; padding-bottom: _tokens.$sp-3; border-bottom: 1px solid _tokens.$border-color; button { display: flex; align-items: center; gap: 6px; flex: 1; padding: 7px 10px; border: 1px solid transparent; border-radius: _tokens.$radius-md; background: transparent; color: _tokens.$text-muted; font-size: 12px; span { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: _tokens.$bg-page; font-size: 11px; } &.is-active { border-color: rgba(_tokens.$brand-purple, .35); background: rgba(_tokens.$brand-purple, .06); color: _tokens.$brand-purple; span { background: _tokens.$brand-purple; color: _tokens.$text-inverse; } } &.is-done { color: _tokens.$brand-purple; } } }
+  &__step { min-height: 260px; }
+  &__field-title { margin: 0 0 _tokens.$sp-2; font-size: 12px; font-weight: 600; color: _tokens.$text-primary; }
+  &__choice-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: _tokens.$sp-2; margin-bottom: _tokens.$sp-4; button { padding: 10px 12px; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; background: _tokens.$card-white; color: _tokens.$text-secondary; font-size: 12px; text-align: left; line-height: 1.5; &.is-active { border-color: _tokens.$brand-purple; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; } } }
+  &__condition-row { display: flex; align-items: center; gap: _tokens.$sp-2; margin-bottom: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-secondary; .rules__select { width: auto; min-width: 110px; } :deep(.ant-input-number) { width: 120px; } button { padding: 3px 8px; border-radius: _tokens.$radius-sm; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; font-size: 11px; &.is-danger { color: _tokens.$color-danger; background: rgba(_tokens.$color-danger, .08); } } }
+  &__dryrun { display: flex; align-items: center; gap: _tokens.$sp-3; margin-top: _tokens.$sp-4; padding-top: _tokens.$sp-3; border-top: 1px dashed _tokens.$border-color; button { padding: 7px 16px; border-radius: _tokens.$radius-md; background: _tokens.$brand-purple; color: _tokens.$text-inverse; font-size: 12px; &:disabled { opacity: .5; cursor: not-allowed; } } .rules__help { margin: 0; } }
+  &__dryrun-result { margin-top: _tokens.$sp-3; padding: _tokens.$sp-3; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; background: _tokens.$bg-page; strong { display: block; margin-bottom: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-primary; } }
+  &__dryrun-hit { display: flex; justify-content: space-between; padding: 3px 0; font-size: 11px; color: _tokens.$text-secondary; .is-plus { color: _tokens.$color-success; } .is-minus { color: _tokens.$color-danger; } }
 }
 </style>

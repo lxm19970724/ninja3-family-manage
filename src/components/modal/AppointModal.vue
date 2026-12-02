@@ -1,3 +1,11 @@
+<!--
+ * @Author: lixuming
+ * @Date: 2026-11-24 15:23:05
+ * @LastEditors: lixuming 1493311067@qq.com
+ * @LastEditTime: 2026-12-02 15:45:37
+ * @Description: 
+ * @FilePath: \ninja3-family-manage\src\components\modal\AppointModal.vue
+-->
 <script setup lang="ts">
 /** 统一身份设置弹窗：族长 / 副族长 / 长老 / 豪杰 / 精英 / 新锐 / 成员 是同一套互斥身份 */
 import { computed, ref, watch } from 'vue'
@@ -68,7 +76,7 @@ function confirm(): void {
       </label>
       <div class="appoint__warning">
         <strong>说明</strong>
-        <p>族长 / 副族长 / 长老拥有对应管理权限；豪杰 / 精英 / 新锐是荣誉身份，不额外开放管理页面。该操作会记入成员变动并自动发布职位变更公告。副族长、长老人数上限由系统配置控制，达到上限后不可再任命。</p>
+        <p>族长 / 副族长 / 长老拥有对应管理权限；豪杰 / 精锐为固定荣誉身份，不额外开放管理页面。该操作会记入成员变动并自动发布职位变更公告。</p>
       </div>
     </div>
   </Modal>

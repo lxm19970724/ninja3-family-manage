@@ -38,15 +38,9 @@ const importing = ref(false)
 const memberCount = computed(() => candidates.value.length)
 const hasMembers = computed(() => memberCount.value > 0)
 
-/** 管理员可设置的身份：标准身份 + 家族成员表里已出现的自定义身份 */
-const STANDARD_IDENTITIES = ['族长', '副族长', '长老', '豪杰', '精英', '新锐', '成员']
-const identityOptions = computed(() => {
-  const roleCodes = ['leader', 'vice', 'elder', 'member']
-  const extra = candidates.value
-    .map((c) => c.identity)
-    .filter((identity) => identity && !roleCodes.includes(identity))
-  return [...new Set([...STANDARD_IDENTITIES, ...extra])]
-})
+/** 管理员可设置的身份：管理三职 + 固定荣誉身份 + 成员 */
+const HONORARY_IDENTITIES = ['豪杰', '精英', '新锐']
+const identityOptions = computed(() => [...new Set(['族长', '副族长', '长老', ...HONORARY_IDENTITIES, '成员'])])
 
 /** 已任命的族长固定排在列表最前，其余保持后端返回顺序 */
 function sortRank(identity: string): number {

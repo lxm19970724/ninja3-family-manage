@@ -1,18 +1,16 @@
 <script setup lang="ts">
-/** 家族设置：家族资料（头像/编号/名称/族长）、称号管理 */
+/** 家族设置：家族资料（头像/编号/名称/族长） */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Input, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
-import StatusTag from '@/components/StatusTag.vue'
 import { useDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
-import { saveProfile as saveProfileApi, addTitle as addTitleApi, deleteTitle as deleteTitleApi } from '@/services/tenant'
+import { saveProfile as saveProfileApi } from '@/services/tenant'
 import { getTenant } from '@/api/tenant'
 import { uploadAvatar } from '@/api/upload'
 
 const demo = useDemo()
 const session = useSession()
-const newTitle = ref('')
 const profileLoading = ref(false)
 const form = reactive({ name: demo.tenant.name, leader: demo.tenant.leader, avatar: demo.tenant.avatar, short: demo.tenant.short })
 
@@ -129,21 +127,6 @@ async function saveProfile(): Promise<void> {
   message[result.ok ? 'success' : 'error'](result.message)
 }
 
-async function addTitle(): Promise<void> {
-  if (!canEdit.value || !newTitle.value.trim()) return
-  const result = await addTitleApi(newTitle.value.trim(), 'var(--brand-purple)', '自定义称号')
-  message[result.ok ? 'success' : 'error'](result.message)
-  if (result.ok) newTitle.value = ''
-}
-
-async function removeTitle(id: string): Promise<void> {
-  if (!canEdit.value) return
-  const index = demo.tenant.titles.findIndex((title) => title.id === id)
-  if (index >= 0) {
-    const result = await deleteTitleApi(id)
-    message[result.ok ? 'success' : 'error'](result.message)
-  }
-}
 </script>
 
 <template>
@@ -182,21 +165,6 @@ async function removeTitle(id: string): Promise<void> {
         <label>族长<Input v-model:value="form.leader" placeholder="未设置族长" /></label>
         <button type="submit" class="settings__primary">保存资料</button>
       </form>
-
-      <aside class="settings__panel">
-        <h2>称号管理</h2>
-        <div class="settings__titles">
-          <div v-for="title in demo.tenant.titles" :key="title.id" class="settings__title">
-            <StatusTag :value="title.name" :label="title.name" tone="purple" />
-            <span>{{ title.desc }}</span>
-            <button type="button" @click="removeTitle(title.id)">删除</button>
-          </div>
-        </div>
-        <div class="settings__add">
-          <input v-model="newTitle" placeholder="新称号名称" />
-          <button type="button" @click="addTitle">添加</button>
-        </div>
-      </aside>
     </section>
   </main>
 </template>
@@ -206,12 +174,9 @@ async function removeTitle(id: string): Promise<void> {
 @use '@/assets/scss/_mixins.scss' as _mixins;
 @use '@/assets/scss/_tokens.scss' as _tokens;
 .settings {
-  &__grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: _tokens.$sp-4; margin-bottom: _tokens.$sp-4; }
+  &__grid { display: grid; grid-template-columns: minmax(0, 720px); gap: _tokens.$sp-4; margin-bottom: _tokens.$sp-4; }
   &__panel { @include _mixins.card; padding: _tokens.$sp-6; h2 { font-family: _tokens.$font-title; font-size: 16px; margin-bottom: _tokens.$sp-4; } label { display: block; margin-bottom: _tokens.$sp-4; font-size: 12px; color: _tokens.$text-secondary; :deep(.ant-input) { display: block; margin-top: _tokens.$sp-2; } } }
   &__primary { padding: 9px 20px; border-radius: _tokens.$radius-md; background: _tokens.$brand-purple; color: _tokens.$text-inverse; font-size: 13px; }
-  &__titles { display: grid; gap: _tokens.$sp-2; }
-  &__title { @include _mixins.flex-between; gap: _tokens.$sp-2; padding: _tokens.$sp-2 0; border-bottom: 1px solid _tokens.$border-color; span { flex: 1; color: _tokens.$text-muted; font-size: 11px; } button { color: _tokens.$color-danger; font-size: 11px; } }
-  &__add { display: flex; gap: _tokens.$sp-2; margin-top: _tokens.$sp-4; input { flex: 1; padding: 7px 10px; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; font-size: 12px; } button { padding: 7px 14px; border-radius: _tokens.$radius-md; background: _tokens.$brand-purple; color: _tokens.$text-inverse; font-size: 12px; } }
   &__context { @include _mixins.flex-between; justify-content: flex-start; flex-wrap: wrap; gap: _tokens.$sp-2 _tokens.$sp-4; margin-bottom: _tokens.$sp-4; padding: _tokens.$sp-2 _tokens.$sp-3; border-radius: _tokens.$radius-md; background: _tokens.$bg-page; font-size: 12px; color: _tokens.$text-secondary;
     b { color: _tokens.$text-primary; font-weight: 600; margin-left: _tokens.$sp-1; }
   }

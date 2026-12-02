@@ -40,6 +40,17 @@ export function deleteRuleApi(ruleId: string): Promise<boolean> {
   return request<boolean>({ url: `/point-rules/${encodeURIComponent(ruleId)}`, method: 'DELETE' })
 }
 
+export interface DryRunResult {
+  ruleId: string
+  ruleName: string
+  totalPoints: number
+  hits: { uid: string; name: string; rank: number; points: number }[]
+}
+
+export function dryRunRuleApi(ruleId: string): Promise<DryRunResult> {
+  return request<DryRunResult>({ url: `/point-rules/${encodeURIComponent(ruleId)}/dry-run`, method: 'POST' })
+}
+
 export function getLedger(params: { keyword?: string; page?: number; size?: number } = {}): Promise<PageResult<PointLedger>> {
   return request<PageResult<PointLedger>>({ url: '/points/ledger', method: 'GET', params })
 }
