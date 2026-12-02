@@ -1,1 +1,0 @@
-function e(e){return e==null||!Number.isFinite(e)?`—`:Math.round(e).toLocaleString(`en-US`)}export{e as t};

@@ -1,1 +1,0 @@
-var e={429108139:`admin`,715805542:`leader`,610466469:`elder`,200116265:`member`},t=`dev@xingyuan`;function n(e){let t=2166136261;for(let n=0;n<e.length;n+=1)t^=e.charCodeAt(n),t=Math.imul(t,16777619);return t>>>0}export{t as n,n as r,e as t};
