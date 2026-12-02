@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 成员管理（画板 03）：搜索筛选排序 + 任命/称号 + 导入差异确认 + 100 人上限 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Select, Modal, message, Upload } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -10,12 +10,10 @@ import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
 import AppointModal from '@/components/modal/AppointModal.vue'
 import { useDemo } from '@/stores/demo'
 import { appointableRoles, ROLE_LABEL, useSession } from '@/stores/session'
-import { MEMBER_LIMIT } from '@/constants'
-import { appointMember, fetchRoleLimits, importMembersDiff, transferLeader } from '@/services/members'
-import type { RoleLimitItem } from '@/api/members'
-import { parseMemberExcel, parseUidSheet, mergeByUid, computeDiff, type ExcelMemberRow, type ImportDiff, type MemberChangeMark } from '@/api/excelMembers'
+import { appointMember, fetchAttendanceWarnings, fetchRoleLimits, importMembersDiff, transferLeader } from '@/services/members'
+import type { AttendanceWarning, RoleLimitItem } from '@/api/members'
+import { parseMemberExcel, parseUidSheet, mergeByUid, computeDiff, type ExcelMemberRow, type ImportDiff } from '@/api/excelMembers'
 import { displayName } from '@/utils/displayName'
-import { loadMemberMarks, saveMemberMarks } from '@/utils/memberMarks'
 import { clearToken } from '@/api/token'
 
 const demo = useDemo()
@@ -40,8 +38,8 @@ const abyssFileName = ref('')
 const importFileName = ref('')
 const importError = ref('')
 const importDiff = ref<ImportDiff | null>(null)
-/** 导入后持久化的变动标记：按 UID → new/left，刷新后仍在列表显示 */
-const memberMarks = ref<Map<string, MemberChangeMark>>(new Map())
+/** 出勤预警：按 UID 统计本月请假（未参与 / 混三）次数 */
+const attendanceWarnings = ref<Map<string, AttendanceWarning>>(new Map())
 
 /** 战绩表拆分预览：展示「昵称（UID：xxx）」拆分后的独立两列 */
 const abyssPreview = computed(() => abyssRows.value.slice(0, 6))
@@ -76,9 +74,7 @@ const columns: DataTableColumn[] = [
   { title: 'UID', dataIndex: 'account', width: 130 },
   { title: '加入时间', dataIndex: 'join', width: 120 },
   { title: '身份', dataIndex: 'role', width: 160 },
-  { title: '职业 / 等级', dataIndex: 'job', width: 110 },
-  { title: '积分', dataIndex: 'points', width: 90 },
-  { title: '变动标记', dataIndex: 'changeMark', width: 110 },
+  { title: '出勤预警', dataIndex: 'attendance', width: 130 },
   { title: '状态', dataIndex: 'status', width: 100 },
   { title: '操作', dataIndex: 'actions', width: 170 },
 ]
@@ -107,25 +103,47 @@ const rows = computed<Record<string, unknown>[]>(() => {
     return !query || [member.name, member.account, member.title, member.team ?? ''].some((value) => value.toLowerCase().includes(query))
   })
   const sorted = [...list]
-  if (sortDesc.value) sorted.sort((a, b) => b.points - a.points)
-  return sorted.map((member) => ({
-    id: member.id,
-    name: member.nameDisplay,
-    account: member.account,
-    join: member.join,
-    role: member.role,
-    displayTitle: identityOf(member),
-    title: member.title,
-    job: member.job ?? '—',
-    level: member.level ?? '—',
-    points: member.points,
-    status: member.status,
-    changeMark: importDiff.value?.marks.get(member.account) ?? memberMarks.value.get(member.account) ?? '',
-    sourceRole: member.source?.role === 'synthetic' ? '职位：前端演示合成' : '',
-    canTransfer: session.role === 'leader' && member.status === 'active'
-      && member.account !== session.account && member.role !== 'leader' && member.role !== 'admin',
-    actions: 'actions',
-  }))
+  if (sortDesc.value) {
+    sorted.sort((a, b) =>
+      (attendanceWarnings.value.get(b.account)?.leaveCount ?? 0) - (attendanceWarnings.value.get(a.account)?.leaveCount ?? 0))
+  }
+  return sorted.map((member) => {
+    const warning = attendanceWarnings.value.get(member.account)
+    return {
+      id: member.id,
+      name: member.nameDisplay,
+      avatar: member.avatar,
+      account: member.account,
+      join: member.join,
+      role: member.role,
+      displayTitle: identityOf(member),
+      title: member.title,
+      leaveCount: warning?.leaveCount ?? 0,
+      leaveTotal: warning?.totalSessions ?? 0,
+      leaveLevel: warning?.level ?? 'normal',
+      leaveThreshold: warning?.threshold ?? 0,
+      leaveRuleName: warning?.ruleName ?? '',
+      status: member.status,
+      canTransfer: session.role === 'leader' && member.status === 'active'
+        && member.account !== session.account && member.role !== 'leader' && member.role !== 'admin',
+      actions: 'actions',
+    }
+  })
+})
+
+/** 页头摘要：按 UID 去重后统计在家族 / 退出人数（与列表口径一致） */
+const memberCounts = computed(() => {
+  const seen = new Set<string>()
+  let active = 0
+  let left = 0
+  for (const member of demo.members) {
+    const key = member.account || member.id
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (member.status === 'active') active++
+    else if (member.status === 'left') left++
+  }
+  return { active, left }
 })
 
 function memberById(id: unknown): typeof demo.members[number] | null {
@@ -135,10 +153,37 @@ function memberById(id: unknown): typeof demo.members[number] | null {
 async function loadRoleLimits(): Promise<void> {
   roleLimits.value = await fetchRoleLimits()
 }
-onMounted(() => {
-  loadRoleLimits()
-  if (session.tenantId) memberMarks.value = loadMemberMarks(session.tenantId)
+/** 表格区高度固定（由视口决定），每页条数按实际可用高度自适应，避免留白与滚动条 */
+const panelRef = ref<HTMLElement | null>(null)
+const pageSize = ref(8)
+let resizeObserver: ResizeObserver | null = null
+
+function fitPageSize(): void {
+  const el = panelRef.value
+  if (!el) return
+  const style = getComputedStyle(el)
+  const padding = parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0')
+  const heightOf = (selector: string): number => el.querySelector(selector)?.getBoundingClientRect().height ?? 0
+  const toolbar = heightOf('.members__toolbar')
+  const thead = heightOf('.ant-table-thead')
+  const pagination = heightOf('.ant-pagination')
+  const row = heightOf('.ant-table-tbody tr') || 42
+  // 工具栏下边距 16px + 分页上边距 12px
+  const available = el.clientHeight - padding - toolbar - thead - pagination - 28
+  const next = Math.max(3, Math.min(20, Math.floor(available / row)))
+  if (next !== pageSize.value) pageSize.value = next
+}
+
+onMounted(async () => {
+  await Promise.all([loadRoleLimits(), fetchAttendanceWarnings().then((map) => { attendanceWarnings.value = map })])
+  await nextTick()
+  fitPageSize()
+  if (panelRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => fitPageSize())
+    resizeObserver.observe(panelRef.value)
+  }
 })
+onBeforeUnmount(() => resizeObserver?.disconnect())
 
 async function onAppoint(identity: string): Promise<void> {
   const member = memberById(appointed.value)
@@ -232,13 +277,7 @@ async function onConfirmImport(): Promise<void> {
       importFileName.value,
     )
     message[result.ok ? 'success' : 'error'](result.message)
-    if (result.ok) {
-      // 导入成功后把变动标记落到列表（并持久化），刷新后仍显示「新加入 / 退出家族」
-      const marks = importDiff.value?.marks ?? new Map<string, MemberChangeMark>()
-      memberMarks.value = new Map(marks)
-      if (session.tenantId) saveMemberMarks(session.tenantId, marks)
-      importOpen.value = false
-    }
+    if (result.ok) importOpen.value = false
   } finally {
     importing.value = false
   }
@@ -247,39 +286,42 @@ async function onConfirmImport(): Promise<void> {
 
 <template>
   <main class="members">
-    <PageHeader title="成员管理" :subtitle="`当前 ${demo.members.length} / ${MEMBER_LIMIT} 人 · 职位与积分为前端演示合成`" eyebrow="MEMBERS">
+    <PageHeader title="成员管理" :subtitle="`在家族 ${memberCounts.active} 人 · 退出 ${memberCounts.left} 人`" eyebrow="MEMBERS">
       <template #actions>
         <button type="button" class="members__btn" @click="openImport">导入成员表</button>
       </template>
     </PageHeader>
 
-    <section class="members__panel">
+    <section ref="panelRef" class="members__panel">
       <div class="members__toolbar">
         <input v-model="keyword" class="members__search" placeholder="搜索昵称 / UID / 称号" />
         <Select v-model:value="roleFilter" :options="roleOptions" class="members__select" />
         <Select v-model:value="statusFilter" :options="statusOptions" class="members__select" />
-        <button type="button" class="members__sort" @click="sortDesc = !sortDesc">积分{{ sortDesc ? '↓' : '↑' }}</button>
+        <button type="button" class="members__sort" @click="sortDesc = !sortDesc">请假{{ sortDesc ? '↓' : '↑' }}</button>
         <span class="members__count">共 {{ rows.length }} 人</span>
       </div>
 
-      <DataTable :columns="columns" :rows="rows" :searchable="false" :page-size="10">
+      <DataTable :columns="columns" :rows="rows" :searchable="false" :page-size="pageSize">
         <template #cell="{ column, record }">
           <template v-if="column.dataIndex === 'name'">
             <div class="members__name">
-              <AvatarBubble :name="String(record.name)" :size="28" />
+              <AvatarBubble :name="String(record.name)" :avatar="record.avatar" :size="28" />
               <span>{{ record.name }}</span>
             </div>
           </template>
           <template v-else-if="column.dataIndex === 'role'">
             <strong>{{ record.displayTitle }}</strong>
-            <p v-if="record.sourceRole" class="members__source">{{ record.sourceRole }}</p>
           </template>
-          <template v-else-if="column.dataIndex === 'points'">
-            <span class="font-number">{{ record.points }}</span>
-          </template>
-          <template v-else-if="column.dataIndex === 'changeMark'">
-            <strong v-if="record.changeMark === 'new'" class="members__mark-new">新加入</strong>
-            <strong v-else-if="record.changeMark === 'left'" class="members__mark-left">退出家族</strong>
+          <template v-else-if="column.dataIndex === 'attendance'">
+            <a-tooltip
+              v-if="record.leaveLevel !== 'normal'"
+              :title="`本月请假 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），已达自动扣分线 ${record.leaveThreshold} 次；次数过多可能被家族清退 · 规则：${record.leaveRuleName}`"
+            >
+              <span class="members__attendance" :class="`is-${record.leaveLevel}`">
+                <i class="members__attendance-dot" />
+                请假 {{ record.leaveCount }} 次
+              </span>
+            </a-tooltip>
             <span v-else class="members__muted">—</span>
           </template>
           <template v-else-if="column.dataIndex === 'status'">
@@ -398,16 +440,37 @@ async function onConfirmImport(): Promise<void> {
 @use '@/assets/scss/_mixins.scss' as _mixins;
 @use '@/assets/scss/_tokens.scss' as _tokens;
 .members {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  :deep(.page-header) { flex-shrink: 0; }
+
   &__btn, &__sort { padding: 8px 14px; border-radius: _tokens.$radius-md; background: _tokens.$brand-purple; color: _tokens.$text-inverse; font-size: 12px; }
   &__sort { background: _tokens.$card-white; color: _tokens.$brand-purple; border: 1px solid _tokens.$border-color; }
-  &__panel { @include _mixins.card; padding: _tokens.$sp-5; }
-  &__toolbar { @include _mixins.flex-between; gap: _tokens.$sp-3; margin-bottom: _tokens.$sp-4; flex-wrap: wrap; }
+  &__panel {
+    @include _mixins.card;
+    display: flex; flex-direction: column; flex: 1; min-height: 0;
+    padding: _tokens.$sp-4;
+
+    // 表格区撑满卡片剩余高度：翻页不跳动，页面与表格都不出滚动条
+    :deep(.data-table),
+    :deep(.ant-table-wrapper),
+    :deep(.ant-spin-nested-loading),
+    :deep(.ant-spin-container),
+    :deep(.ant-table),
+    :deep(.ant-table-container) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    :deep(.ant-table-content) { flex: 1; min-height: 0; }
+    :deep(.ant-table-thead > tr > th) { padding: 8px _tokens.$sp-3; }
+    :deep(.ant-table-tbody > tr > td) { padding: 8px _tokens.$sp-3; }
+    :deep(.ant-pagination) { margin: _tokens.$sp-3 0 0; flex-shrink: 0; }
+  }
+  &__toolbar { @include _mixins.flex-between; gap: _tokens.$sp-3; margin-bottom: _tokens.$sp-4; flex-shrink: 0; flex-wrap: wrap; }
   &__search { width: 240px; padding: 7px 10px; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; font-size: 12px; }
   &__select { width: 130px; }
   &__count { color: _tokens.$text-muted; font-size: 12px; }
   &__name { @include _mixins.flex-center; justify-content: flex-start; gap: _tokens.$sp-2; }
-  &__title { color: _tokens.$brand-purple; font-size: 11px; }
-  &__source { color: _tokens.$text-muted; font-size: 10px; }
   &__actions { display: flex; gap: _tokens.$sp-2; flex-wrap: wrap; button { padding: 3px 9px; border-radius: _tokens.$radius-sm; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; font-size: 11px; &:disabled { opacity: .4; cursor: not-allowed; } } }
   &__transfer { background: rgba(_tokens.$color-danger, .1) !important; color: _tokens.$color-danger !important; }
   &__transfer-tip { font-size: 13px; line-height: 1.7; p { margin: 6px 0; } }
@@ -427,8 +490,13 @@ async function onConfirmImport(): Promise<void> {
   &__uid-preview-head { color: _tokens.$text-muted; border-bottom: 1px solid _tokens.$border-color; }
   &__uid-preview-row + &__uid-preview-row { border-top: 1px solid _tokens.$border-color; }
   &__upload-title { margin-bottom: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-secondary; font-weight: 600; }
-  &__mark-new { color: #389e0d; font-size: 11px; }
-  &__mark-left { color: #cf1322; font-size: 11px; }
+  &__attendance {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; white-space: nowrap; cursor: help;
+    &-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    &.is-warning { background: rgba(_tokens.$brand-yellow, .16); color: #8a6d00; }
+    &.is-danger { background: rgba(_tokens.$color-danger, .12); color: _tokens.$color-danger; }
+  }
   &__muted { color: _tokens.$text-muted; }
   &__diff-block {
     margin: 10px 0; padding: 10px 12px; background: _tokens.$card-white; border-radius: _tokens.$radius-md;

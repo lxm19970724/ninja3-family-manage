@@ -18,6 +18,8 @@ export interface TeamMemberBrief {
   name: string
   captain: boolean
   challengeCount: number
+  /** 成员头像：preset:N 或上传路径 */
+  avatar?: string
 }
 export interface TeamView {
   id: string
@@ -56,8 +58,16 @@ export function assignTeamMembersApi(teamId: string, memberIds: string[]): Promi
   return request<BizResult>({ url: `/abyss/teams/${encodeURIComponent(teamId)}/members`, method: 'POST', data: { memberIds } })
 }
 
-export function setTeamCaptainApi(teamId: string, memberId: string): Promise<BizResult> {
-  return request<BizResult>({ url: `/abyss/teams/${encodeURIComponent(teamId)}/captain`, method: 'POST', data: { memberId } })
+export interface CaptainChangePayload {
+  memberId: string
+  /** 队长变动公告（前端预填默认文案、可修改）；不传则用后端默认文案 */
+  noticeTitle?: string
+  noticeContent?: string
+}
+
+export function setTeamCaptainApi(teamId: string, payload: string | CaptainChangePayload): Promise<BizResult> {
+  const data = typeof payload === 'string' ? { memberId: payload } : payload
+  return request<BizResult>({ url: `/abyss/teams/${encodeURIComponent(teamId)}/captain`, method: 'POST', data })
 }
 
 export function isWeekSettledApi(week: string): Promise<boolean> {

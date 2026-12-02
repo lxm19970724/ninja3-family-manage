@@ -34,6 +34,7 @@ function createEmptyState(): DemoState {
   return {
     tenant,
     tenants: [tenant],
+    meOverview: null,
     members: [],
     abyssReport: tenant.abyssReport,
     ledger: [],

@@ -103,10 +103,23 @@ function bool(v: unknown): boolean {
   return s === '1' || s === 'true' || s === 'yes' || s === 'y' || s === '是' || s === '达标' || s === '未参与' || s === '缺席'
 }
 
-/** 从文件名猜周次，如 abyss-2026-W46.xlsx → 2026-W46 */
+/** 从文件名解析深渊挑战日期，如 2026-11-27_深渊战报.xlsx → 2026-11-27 */
+export function dateOfAbyssFile(fileName: string): string {
+  const m = fileName.match(/(20\d{2})[-_.年](\d{1,2})[-_.月]?(\d{1,2})/)
+  if (!m) return ''
+  const year = Number(m[1]); const month = Number(m[2]); const day = Number(m[3])
+  const parsed = new Date(Date.UTC(year, month - 1, day))
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
+/** 回退猜周次：无完整日期时兼容 abyss-2026-W46.xlsx */
 function weekOf(fileName: string): string {
-  const m = fileName.match(/(\d{4}[-_年]?W?\d{1,2})/i)
-  return m ? m[1].replace(/年|_/g, '-') : ''
+  const dated = dateOfAbyssFile(fileName)
+  if (dated) return dated
+  const legacy = fileName.match(/(\d{4}[-_年]?W?\d{1,2})/i)
+  return legacy ? legacy[1].replace(/年|_/g, '-') : ''
 }
 
 export async function parseAbyssExcel(file: File): Promise<ParsedAbyssExcel> {
@@ -179,14 +192,15 @@ export async function parseAbyssExcel(file: File): Promise<ParsedAbyssExcel> {
       const seen = header.map(str).filter(Boolean).join('、') || '（空）'
       return empty(`未解析到有效战绩行。识别到的表头：${seen}；请使用「名次 / UID / 昵称 / 伤害 / 挑战次数」等列`)
     }
-    const week = weekOf(file.name)
     const today = new Date().toISOString().slice(0, 10)
+    const date = dateOfAbyssFile(file.name) || today
+    const week = dateOfAbyssFile(file.name) || weekOf(file.name)
     return {
       rows,
       fileName: file.name,
       week,
-      title: `深渊战报 · ${week || today}`,
-      date: today,
+      title: `深渊战报 · ${week || date}`,
+      date,
     }
   } catch (e) {
     return empty(`Excel 解析失败：${(e as Error).message}`)

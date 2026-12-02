@@ -1,5 +1,8 @@
 /** 成员服务：任命、称号授予、导入差异确认（真实后端接口） */
-import { appointMemberApi, getRoleLimits, grantTitleApi, importMembersDiffApi, transferLeaderApi, type RoleLimitItem } from '@/api/members'
+import {
+  appointMemberApi, getAttendanceWarnings, getRoleLimits, grantTitleApi,
+  importMembersDiffApi, transferLeaderApi, type AttendanceWarning, type RoleLimitItem,
+} from '@/api/members'
 import { refreshDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
 
@@ -39,6 +42,16 @@ export async function fetchRoleLimits(): Promise<Record<string, RoleLimitItem>> 
     return await getRoleLimits()
   } catch {
     return {}
+  }
+}
+
+/** 出勤预警：接口失败时降级为空 Map，成员列表照常展示 */
+export async function fetchAttendanceWarnings(): Promise<Map<string, AttendanceWarning>> {
+  try {
+    const list = await getAttendanceWarnings()
+    return new Map(list.map((item) => [item.uid, item]))
+  } catch {
+    return new Map()
   }
 }
 

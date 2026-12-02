@@ -14,6 +14,8 @@ import * as pointsApi from './points'
 import * as redemptionsApi from './redemptions'
 import * as contentApi from './content'
 import * as tenantApi from './tenant'
+import { getMeOverview } from './dashboard'
+import type { MeOverview } from './dashboard'
 import {
   adaptMember,
   adaptChangeRecord,
@@ -32,10 +34,12 @@ import {
 /** 单个数据任务 */
 type TaskKey = 'tenant' | 'config' | 'members' | 'report' | 'rules' | 'ledger'
   | 'items' | 'redemptions' | 'announcements' | 'moments' | 'changes' | 'imports' | 'audit'
+  | 'meOverview'
 
 const ALL_TASKS: TaskKey[] = [
   'tenant', 'config', 'members', 'report', 'rules', 'ledger',
   'items', 'redemptions', 'announcements', 'moments', 'changes', 'imports', 'audit',
+  'meOverview',
 ]
 
 /**
@@ -52,7 +56,7 @@ const TASKS_BY_ROLE: Record<Role, TaskKey[]> = {
   leader: ALL_TASKS,
   vice: ALL_TASKS,
   elder: ALL_TASKS,
-  member: ['tenant', 'config', 'report', 'items', 'redemptions', 'announcements', 'moments'],
+  member: ['tenant', 'config', 'report', 'items', 'redemptions', 'announcements', 'moments', 'meOverview'],
 }
 
 /** 安全调用：失败返回 undefined，避免单点失败中断整体加载 */
@@ -84,7 +88,7 @@ export async function loadAllData(state: DemoState, role: Role): Promise<LoadRes
 
   // 第一层：租户基础信息 + 配置 + 成员（后续构造 tenant 需要）
   const [tenantRaw, configRaw, membersPage, reportRaw, rulesRaw, ledgerPage,
-    itemsRaw, redemptionsPage, announcementsPage, momentsPage, changesRaw, importsRaw, auditRaw] =
+    itemsRaw, redemptionsPage, announcementsPage, momentsPage, changesRaw, importsRaw, auditRaw, meOverviewRaw] =
     await Promise.all([
       task('tenant', () => tenantApi.getTenant()),
       task('config', () => tenantApi.getTenantConfig()),
@@ -101,6 +105,7 @@ export async function loadAllData(state: DemoState, role: Role): Promise<LoadRes
       task('changes', () => tenantApi.getChanges()),
       task('imports', () => tenantApi.getImports()),
       task('audit', () => tenantApi.getAudit()),
+      task('meOverview', () => getMeOverview()),
     ])
 
   const members = (membersPage?.list ?? []).map((m) => adaptMember(m as unknown as Record<string, unknown>))
@@ -145,6 +150,7 @@ export async function loadAllData(state: DemoState, role: Role): Promise<LoadRes
   // 原地替换 state 各字段（保持 reactive 引用）
   state.tenant = newTenant
   state.tenants = [newTenant]
+  state.meOverview = (meOverviewRaw as MeOverview | undefined) ?? null
   state.members = members
   state.abyssReport = newTenant.abyssReport
   state.ledger = newTenant.ledger

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 家族管理控制台外壳：可折叠深色侧栏 + 顶栏 + 订阅横幅 + 通知抽屉。 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Input, Drawer } from 'ant-design-vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -20,7 +20,14 @@ const demo = useDemo()
 const layout = useLayout()
 const noticeOpen = ref(false)
 const approvalOpen = ref(false)
+const userMenuRef = ref<HTMLDetailsElement | null>(null)
 onMounted(() => { void refreshApprovals() })
+
+/** 头像下拉：点菜单项或路由变化后立即收起，避免跳转后仍遮挡页面 */
+function closeUserMenu(): void {
+  if (userMenuRef.value) userMenuRef.value.open = false
+}
+watch(() => route.fullPath, closeUserMenu)
 
 function openApproval(item: { path: string }): void {
   approvalOpen.value = false
@@ -33,8 +40,8 @@ const groups = computed(() => getMenu(session.role).map((group) => ({
 })))
 
 const breadcrumb = computed(() => String(route.meta.title ?? '工作台'))
-/** 单屏适配页：内容区不滚动，由页面自身用 flex 撑满视口（我的主页、数据总览） */
-const isFitPage = computed(() => route.name === 'MyOverview' || route.name === 'Dashboard')
+/** 单屏适配页：内容区不滚动，由页面自身用 flex 撑满视口（数据总览、我的积分、我的队伍、我的战报、我的申请） */
+const isFitPage = computed(() => ['MyOverview', 'Dashboard', 'MyPoints', 'MyTeam', 'MyRecords', 'MyRequests', 'Records', 'Points', 'Members'].includes(String(route.name)))
 const noticeCount = computed(() => demo.announcements.filter((item) => item.status === 'published').length)
 /** 品牌标识：优先登录信息下发的家族名称，兜底租户快照名 */
 const familyBrand = computed(() => session.familyName || demo.tenant.name || '家族')
@@ -78,7 +85,7 @@ function onLogout(): void {
 </script>
 
 <template>
-  <div class="layout" :class="{ 'layout--collapsed': layout.collapsed, 'layout--fit': isFitPage }">
+  <div class="layout" :class="{ 'layout--collapsed': layout.collapsed, 'layout--fit': isFitPage, 'layout--fit-points': ['MyPoints', 'MyRecords', 'MyRequests', 'Records', 'Points', 'Members'].includes(String(route.name)) }">
     <aside class="layout__sidebar">
       <div class="brand" :class="{ 'brand--collapsed': layout.collapsed }">
         <span class="brand__mark"><BrandMark :size="30" glow /></span>
@@ -121,7 +128,8 @@ function onLogout(): void {
         <div class="topbar__tools">
           <Input.Search v-model:value="layout.searchKeyword" placeholder="搜索成员…" allow-clear class="topbar__search"
             @search="onSearch" />
-          <button type="button" class="topbar__icon-btn" title="审批消息" aria-label="审批消息" @click="approvalOpen = true">
+          <!-- 审批消息仅对有审批管理权限的角色可见；家族成员不展示该入口 -->
+          <button v-if="can('approvals', session)" type="button" class="topbar__icon-btn" title="审批消息" aria-label="审批消息" @click="approvalOpen = true">
             <AppIcon name="bell" :size="18" />
             <span v-if="approvalItems.length" class="topbar__bell-badge">{{ approvalItems.length > 99 ? '99+' : approvalItems.length }}</span>
           </button>
@@ -129,12 +137,9 @@ function onLogout(): void {
             <AppIcon name="notice" :size="18" />
             <i v-if="noticeCount" class="topbar__bell-dot" />
           </button>
-          <button type="button" class="topbar__icon-btn" title="个人中心" @click="router.push('/my-profile')">
-            <AppIcon name="profile" :size="18" />
-          </button>
-          <details class="user-menu">
+          <details ref="userMenuRef" class="user-menu">
             <summary class="user-menu__trigger">
-              <AvatarBubble :name="accountName" :size="30" />
+              <AvatarBubble :name="accountName" :avatar="session.avatar" :size="30" />
               <span class="user-menu__meta">
                 <strong>{{ accountName }}</strong>
                 <StatusTag :value="accountIdentity" :label="accountIdentity" tone="purple" />
@@ -143,8 +148,8 @@ function onLogout(): void {
             </summary>
             <div class="user-menu__panel">
               <p>{{ session.account || '演示身份' }}</p>
-              <button type="button" @click="router.push('/my-profile')"><AppIcon name="profile" :size="15" />个人资料</button>
-              <button type="button" class="user-menu__danger" @click="onLogout"><AppIcon name="logout" :size="15" />退出登录</button>
+              <button type="button" @click="closeUserMenu(); router.push('/my-profile')"><AppIcon name="profile" :size="15" />个人中心</button>
+              <button type="button" class="user-menu__danger" @click="closeUserMenu(); onLogout()"><AppIcon name="logout" :size="15" />退出登录</button>
             </div>
           </details>
         </div>
@@ -257,6 +262,11 @@ function onLogout(): void {
       .layout__scroll { overflow-y: auto; }
       .layout__content { height: auto; }
     }
+  }
+
+  /** 我的积分 / 我的战报：进一步压缩上下留白，让表格与分页稳定落在首屏 */
+  &--fit-points {
+    .layout__content { padding-top: #{_tokens.$sp-4}; padding-bottom: #{_tokens.$sp-4}; }
   }
 
   &__nav {
@@ -584,6 +594,7 @@ function onLogout(): void {
     color: darken(_tokens.$brand-yellow, 28%);
     &.is-redemption { background: rgba(_tokens.$brand-coral, .12); color: _tokens.$brand-coral; }
     &.is-deduct { background: rgba(_tokens.$color-danger, .1); color: _tokens.$color-danger; }
+    &.is-adjust { background: rgba(_tokens.$brand-yellow, .18); color: darken(_tokens.$brand-yellow, 30%); }
   }
   &__body { display: grid; gap: 3px; min-width: 0; flex: 1; strong { font-size: 13px; color: _tokens.$text-primary; } span { font-size: 11px; color: _tokens.$text-secondary; } small { font-size: 10px; color: _tokens.$text-muted; } }
   &__arrow { color: _tokens.$text-muted; margin-top: 4px; }

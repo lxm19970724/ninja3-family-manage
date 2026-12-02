@@ -1,5 +1,9 @@
 /** 积分服务：批量调整、规则启停、核对流水（真实后端接口） */
-import { adjustPointsApi, checkLedgerApi, toggleRuleApi, saveRuleApi, deleteRuleApi, type PointRulePayload } from '@/api/points'
+import {
+  adjustPointsApi, checkLedgerApi, toggleRuleApi, saveRuleApi, deleteRuleApi,
+  appealLedgerApi, getLedgerAppealsApi, reviewLedgerAppealApi,
+  type PointRulePayload,
+} from '@/api/points'
 import { refreshDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
 
@@ -48,6 +52,37 @@ export async function saveRRule(payload: PointRulePayload): Promise<{ ok: boolea
     return { ok: true, message: payload.id ? '规则已更新' : '规则已创建' }
   } catch (e) {
     return { ok: false, message: (e as Error).message || '规则保存失败' }
+  }
+}
+
+/** 成员对管理员手动减分发起申诉 */
+export async function submitLedgerAppeal(ledgerId: string, reason: string, attachments: string[] = []): Promise<{ ok: boolean; message: string }> {
+  try {
+    await appealLedgerApi(ledgerId, reason, attachments)
+    await refreshDemo()
+    return { ok: true, message: '申诉已提交，等待家族管理审核' }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message || '申诉提交失败' }
+  }
+}
+
+/** 管理端：手动减分流水申诉列表 */
+export async function loadLedgerAppeals(status = 'appealed') {
+  if (!can('points', useSession())) return []
+  try { return await getLedgerAppealsApi(status) } catch { return [] }
+}
+
+/** 管理端：审核手动减分流水申诉 */
+export async function reviewLedgerAppeal(
+  ledgerId: string, action: 'approve' | 'reject', note: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!can('points', useSession())) return { ok: false, message: '当前角色无权审核积分申诉' }
+  try {
+    await reviewLedgerAppealApi(ledgerId, action, note, useSession().account || '管理端')
+    await refreshDemo()
+    return { ok: true, message: action === 'approve' ? '申诉通过，积分已返还' : '申诉已驳回，扣分维持' }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message || '申诉审核失败' }
   }
 }
 

@@ -57,9 +57,11 @@ export function adaptMember(raw: Record<string, unknown>): Member {
     province: String(raw.province ?? ''),
     city: String(raw.city ?? ''),
     district: String(raw.district ?? ''),
+    regionCode: raw.regionCode ? String(raw.regionCode) : undefined,
     accountStatus: (raw.accountStatus ?? 'active') as Member['accountStatus'],
     lastLogin: fmtTime(raw.lastLogin),
     challengeCount: Number(raw.challengeCount ?? 0),
+    avatar: raw.avatar ? String(raw.avatar) : undefined,
     source: (raw.source ?? {}) as Member['source'],
   }
 }
@@ -167,6 +169,16 @@ export function adaptPointLedger(raw: Record<string, unknown>): PointLedger {
     type: (raw.type ?? 'manual') as PointLedger['type'],
     reason: String(raw.reason ?? ''),
     operator: String(raw.operator ?? ''),
+    operatorName: raw.operatorName == null ? undefined : String(raw.operatorName),
+    operatorRole: raw.operatorRole == null ? undefined : String(raw.operatorRole),
+    memberName: raw.memberName == null ? undefined : String(raw.memberName),
+    appealReason: raw.appealReason == null ? undefined : String(raw.appealReason),
+    appealStatus: raw.appealStatus == null ? undefined : String(raw.appealStatus),
+    appealedAt: raw.appealedAt == null ? undefined : String(raw.appealedAt),
+    appealReviewer: raw.appealReviewer == null ? undefined : String(raw.appealReviewer),
+    appealReviewedAt: raw.appealReviewedAt == null ? undefined : String(raw.appealReviewedAt),
+    appealReviewNote: raw.appealReviewNote == null ? undefined : String(raw.appealReviewNote),
+    appealAttachments: Array.isArray(raw.appealAttachments) ? raw.appealAttachments as string[] : undefined,
   }
 }
 

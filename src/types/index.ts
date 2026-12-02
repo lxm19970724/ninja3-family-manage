@@ -50,7 +50,7 @@ export interface Member {
   title: string
   /** 可用积分（前端演示合成） */
   points: number
-  /** 冻结积分（前端演示合成） */
+  /** 冻结积分（保留兼容旧数据；兑换已改为提交即扣，不再产生冻结） */
   frozen: number
   status: MemberStatus
   /** YYYY-MM-DD，截取自 Excel「成员加入时间」 */
@@ -62,10 +62,14 @@ export interface Member {
   province: string
   city: string
   district: string
+  /** 所在区县 6 位行政区划码，用于地区下钻聚合 */
+  regionCode?: string
   accountStatus: 'active' | 'disabled'
   lastLogin: string
   /** 来自深渊战报「挑战次数」（真实 Excel） */
   challengeCount: number
+  /** 成员头像：preset:N（内置预设）/api/files/avatars/...（上传），空=默认渐变头像 */
+  avatar?: string
   /** 逐字段来源标注；渲染层可据此显示「来源：前端演示合成」 */
   source?: FieldSourceMap<Member>
 }
@@ -142,6 +146,20 @@ export interface PointLedger {
   type: LedgerType
   reason: string
   operator: string
+  /** 后端按账号回填的展示昵称；未重启后端时为空，由前端兜底 */
+  operatorName?: string
+  /** 后端回填的操作人家族角色，如族长/副族长/长老 */
+  operatorRole?: string
+  /** 管理端申诉列表用：流水所属成员昵称 */
+  memberName?: string
+  /** 手动减分申诉：none / appealed / approved / rejected */
+  appealStatus?: string
+  appealReason?: string
+  appealAttachments?: string[]
+  appealedAt?: string
+  appealReviewer?: string
+  appealReviewedAt?: string
+  appealReviewNote?: string
 }
 
 export interface RewardItem {
@@ -170,6 +188,8 @@ export interface Redemption {
   contact: string
   note: string
   reviewer: string
+  /** 审核说明/驳回原因 */
+  reviewNote?: string
   timeline: TimelineEntry[]
 }
 
@@ -185,6 +205,8 @@ export interface Announcement {
   publisher: string
   auto?: boolean
   tag?: string
+  /** 可见队伍ID：空=全家族；非空=仅该队成员与管理端可见 */
+  teamId?: string | null
 }
 
 export interface Comment { name: string; text: string }
@@ -304,8 +326,16 @@ export interface AppSession {
   familyName?: string
   /** 账号显示名：平台分发账号即为家族名称 */
   name?: string
+  /** 当前成员头像：preset:N 或上传路径，由 /auth/me 与登录响应下发 */
+  avatar?: string
   tenantId: string
   account: string
+  /** 省 / 市 / 区县三级是否已录入完整（后端权威判定） */
+  regionCompleted: boolean
+  /** 是否为分发平台分发的账号（豁免地区强制录入） */
+  distributedAccount: boolean
+  /** 是否必须录入地区后才能使用系统（后端权威判定） */
+  regionRequired: boolean
 }
 
 export interface MenuItem { id: PageId; name: string; icon: string; badge?: 'approval' | 'pending' | 'myPending' | 'content' }
@@ -350,10 +380,14 @@ export interface PointApplication {
   itemName: string
   points: number
   reason: string
+  /** 申请附件图片 URL（最多 3 张） */
+  attachments?: string[]
   status: 'pending' | 'approved' | 'rejected'
   appliedAt: string
   reviewer: string
   reviewedAt: string
+  /** 审核说明/驳回原因 */
+  reviewNote?: string
 }
 
 /** ===== 减分项配置、管理员扣分与成员申诉 ===== */
@@ -379,6 +413,8 @@ export interface PointDeduction {
   reason: string
   status: 'active' | 'appealed' | 'revoked' | 'rejected'
   operator: string
+  /** 后端按账号回填的登记人昵称；未重启后端时为空 */
+  operatorName?: string
   createdAt: string
   appealReason: string
   appealedAt: string

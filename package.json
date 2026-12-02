@@ -12,8 +12,11 @@
     "@turf/turf": "^7.4.0",
     "ant-design-vue": "^4.0.0-rc.6",
     "axios": "^1.21.1",
+    "cesium": "^1.147.0",
     "echarts": "^6.1.0",
     "gsap": "^3.15.1",
+    "ol": "^10.11.0",
+    "vite-plugin-cesium": "^1.2.23",
     "vue": "^3.5.44",
     "vue-router": "^5.5.1",
     "xlsx": "^0.18.5"

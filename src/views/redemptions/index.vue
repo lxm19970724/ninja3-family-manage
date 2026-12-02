@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 兑换审核（画板 07）：待审/通过/发放/驳回 + 冻结与扣减 */
+/** 兑换审核（画板 07）：待审/通过/发放/驳回 + 提交即扣减、驳回返还 */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Tabs, TabPane, message } from 'ant-design-vue'
@@ -62,7 +62,7 @@ watch(() => route.query.focus, (value) => {
 
 <template>
   <main class="redemptions">
-    <PageHeader title="兑换审核" :subtitle="`待审 ${pendingCount} 单 · 通过冻结积分 / 发放扣减 / 驳回退回`" eyebrow="REDEMPTIONS" />
+    <PageHeader title="兑换审核" :subtitle="`待审 ${pendingCount} 单 · 提交即扣减 / 通过待发放 / 驳回返还`" eyebrow="REDEMPTIONS" />
     <section class="redemptions__kpis">
       <KpiCard label="待审核" :value="pendingCount" tone="coral" />
       <KpiCard label="已通过" :value="demo.redemptions.filter((i) => i.status === 'approved').length" tone="purple" />
@@ -88,7 +88,7 @@ watch(() => route.query.focus, (value) => {
           <template v-else-if="column.dataIndex === 'actions'">
             <div class="redemptions__actions">
               <template v-if="record.status === 'pending'">
-                <button type="button" @click="review(String(record.id), 'approve')">通过（冻结）</button>
+                <button type="button" @click="review(String(record.id), 'approve')">通过（待发放）</button>
                 <button type="button" class="is-danger" @click="review(String(record.id), 'reject')">驳回</button>
               </template>
               <button v-else-if="record.status === 'approved'" type="button" @click="review(String(record.id), 'fulfill')">确认发放</button>

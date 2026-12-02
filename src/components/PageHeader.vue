@@ -4,12 +4,14 @@ interface Props {
   title: string
   subtitle?: string
   eyebrow?: string
+  /** 紧凑模式：压缩标题区与内容的间距（单屏数据页用） */
+  compact?: boolean
 }
-withDefaults(defineProps<Props>(), { subtitle: '', eyebrow: '' })
+withDefaults(defineProps<Props>(), { subtitle: '', eyebrow: '', compact: false })
 </script>
 
 <template>
-  <header class="page-header">
+  <header class="page-header" :class="{ 'page-header--compact': compact }">
     <div class="page-header__text">
       <p v-if="eyebrow" class="page-header__eyebrow">{{ eyebrow }}</p>
       <h1 class="page-header__title">{{ title }}</h1>
@@ -52,6 +54,12 @@ withDefaults(defineProps<Props>(), { subtitle: '', eyebrow: '' })
     align-items: center;
     gap: _tokens.$sp-2;
     flex-shrink: 0;
+  }
+
+  &--compact {
+    margin-bottom: _tokens.$sp-2;
+
+    .page-header__title { font-size: 22px; }
   }
 }
 </style>

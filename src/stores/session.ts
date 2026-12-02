@@ -7,6 +7,7 @@ import { reactive } from 'vue'
 import type { AppMode, AppSession, FamilyRole, MenuGroup, PageId, Role } from '@/types'
 import { ACCOUNT_ROLE_MAP, TENANT_PLATFORM_ACCOUNT } from '@/constants'
 import { login as apiLogin, fetchMe, logout as apiLogout } from '@/api/auth'
+import type { MeResult } from '@/api/auth'
 import { API_EVENT } from '@/api/http'
 import { getToken, parseToken, clearToken, hasToken } from '@/api/token'
 import { useDemo, refreshDemo, clearDemo, setDataScopeRole } from './demo'
@@ -21,9 +22,9 @@ export const ACCESS: Record<Role, PageId[]> = {
   dev: ['dev-overview', 'dev-tenants', 'dev-new', 'dev-billing', 'dev-accounts', 'dev-log', 'dev-settings'],
   // 租户管理员：家族管理（成员建档 + 家族身份任命）
   admin: ['leader-appoint'],
-  leader: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'mobile'],
-  vice: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'mobile'],
-  elder: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'mobile'],
+  leader: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'my-profile', 'mobile'],
+  vice: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'my-profile', 'mobile'],
+  elder: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'my-profile', 'mobile'],
   member: ['my-overview', 'my-records', 'my-points', 'my-shop', 'my-requests', 'my-notices', 'my-moments', 'my-profile', 'my-team', 'mobile'],
 }
 
@@ -113,6 +114,7 @@ function restoreFromToken(): Partial<AppSession> | null {
     identity: typeof payload.identity === 'string' ? payload.identity : undefined,
     familyName: typeof payload.familyName === 'string' ? payload.familyName : undefined,
     name: typeof payload.name === 'string' ? payload.name : undefined,
+    avatar: typeof payload.avatar === 'string' ? payload.avatar : undefined,
     tenantId: payload.tenantId ?? 'T001',
   }
 }
@@ -124,12 +126,68 @@ const session = reactive<AppSession>({
   identity: restored?.identity,
   familyName: restored?.familyName,
   name: restored?.name,
+  avatar: restored?.avatar,
   tenantId: restored?.tenantId ?? 'T001',
   account: restored?.account ?? '',
+  // JWT 不含地区信息：刷新后由 /auth/me 权威覆盖，默认未完成以防绕过
+  regionCompleted: false,
+  distributedAccount: false,
+  regionRequired: false,
 })
 
 export function useSession(): AppSession {
   return session
+}
+
+/** 后端权威地区状态 → 会话（登录响应与 /auth/me 都会带这三个字段） */
+export function applyRegionStatus(status: {
+  regionCompleted?: boolean
+  distributedAccount?: boolean
+  regionRequired?: boolean
+}): void {
+  session.regionCompleted = status.regionCompleted === true
+  session.distributedAccount = status.distributedAccount === true
+  // 后端未下发该字段时保持原值，兼容旧后端；一旦明确返回 true 即强制
+  if (typeof status.regionRequired === 'boolean') {
+    session.regionRequired = status.regionRequired
+  }
+}
+
+/** 地区录入是否强制：以后端权威判定为准，防止前端名单不一致造成绕过 */
+export function isRegionRequired(): boolean {
+  return session.authed && session.regionRequired === true
+}
+
+/** 头像保存后立即同步顶栏头像（无需重新登录） */
+export function applyMyAvatar(avatar?: string): void {
+  session.avatar = avatar || undefined
+}
+
+/** 地区录入成功后立即解除拦截（无需重新登录） */
+export function markRegionCompleted(): void {
+  session.regionCompleted = true
+  session.regionRequired = false
+}
+
+/** 刷新后以 /auth/me 为准同步地区状态（路由守卫调用，保证弹窗不漏） */
+export async function refreshRegionStatus(): Promise<void> {
+  if (!hasToken()) return
+  const me = await fetchMe()
+  applyRegionStatus(me)
+}
+
+/** 把 /auth/me 的权威信息写入会话（登录恢复与地区状态同步共用） */
+function applyMe(me: MeResult): void {
+  session.authed = true
+  session.account = me.account
+  session.role = me.role
+  session.identity = me.identity || undefined
+  session.familyName = me.familyName || undefined
+  session.name = me.name || undefined
+  session.avatar = me.avatar || undefined
+  session.tenantId = me.tenantId
+  setDataScopeRole(me.role)
+  applyRegionStatus(me)
 }
 
 /** 真实登录：调后端 → 写入会话 → 拉取业务数据 */
@@ -141,10 +199,17 @@ export async function login(account: string, password: string): Promise<{ role: 
   session.identity = result.identity || undefined
   session.familyName = result.familyName || undefined
   session.name = result.name || undefined
+  session.avatar = result.avatar || undefined
   session.tenantId = result.tenantId
   setDataScopeRole(result.role)
-  await refreshDemo(result.role)
-  return { role: result.role, homePath: result.homePath || homePathOf(result.role) }
+  applyRegionStatus(result)
+  // 未录入地区时业务接口会被后端拦截：不预加载，录入完成后由全局弹窗触发加载
+  if (!isRegionRequired()) await refreshDemo(result.role)
+  return {
+    role: result.role,
+    homePath: result.homePath || homePathOf(result.role),
+    message: isRegionRequired() ? '请先录入所在地区后再使用系统' : undefined,
+  }
 }
 
 /** 刷新后异步校准会话（用 /auth/me 覆盖 token 快照并加载数据） */
@@ -152,15 +217,8 @@ export async function restoreSession(): Promise<boolean> {
   if (!hasToken()) return false
   try {
     const me = await fetchMe()
-    session.authed = true
-    session.account = me.account
-    session.role = me.role
-    session.identity = me.identity || undefined
-    session.familyName = me.familyName || undefined
-    session.name = me.name || undefined
-    session.tenantId = me.tenantId
-    setDataScopeRole(me.role)
-    await refreshDemo(me.role)
+    applyMe(me)
+    if (!isRegionRequired()) await refreshDemo(me.role)
     return true
   } catch {
     clearToken()
@@ -190,7 +248,11 @@ export async function logout(): Promise<void> {
   session.identity = undefined
   session.familyName = undefined
   session.name = undefined
+  session.avatar = undefined
   session.tenantId = 'T001'
+  session.regionCompleted = false
+  session.distributedAccount = false
+  session.regionRequired = false
   setDataScopeRole('leader')
 }
 
@@ -207,6 +269,10 @@ export function installApiEventHandlers(onExpired?: (message: string) => void): 
     clearToken()
     clearDemo()
     session.authed = false
+  })
+  // 后端业务接口返回 4282 时强制接管，避免任何路径绕过地区录入
+  window.addEventListener(API_EVENT.REGION_REQUIRED, () => {
+    session.regionRequired = true
   })
 }
 
@@ -254,14 +320,14 @@ export function getMenu(role: Role): MenuGroup[] {
     {
       label: '我的空间',
       items: [
-        { id: 'my-overview', name: '我的主页', icon: 'dashboard' },
+        { id: 'my-overview', name: '数据总览', icon: 'dashboard' },
         { id: 'my-records', name: '我的战报', icon: 'file' },
         { id: 'my-points', name: '我的积分', icon: 'star' },
         { id: 'my-shop', name: '兑换商城', icon: 'gift' },
         { id: 'my-requests', name: '我的申请', icon: 'audit', badge: 'myPending' },
         { id: 'my-notices', name: '家族公告', icon: 'notice' },
         { id: 'my-moments', name: '家族动态', icon: 'team' },
-        { id: 'my-profile', name: '个人资料', icon: 'user' },
+        // 个人中心只从顶栏头像下拉进入，不在左侧导航展示
         { id: 'my-team', name: '我的队伍', icon: 'team' },
       ],
     },

@@ -3,17 +3,22 @@
  * 深渊排班：依深渊规则，多支队伍并行挑战同一 BOSS、输出合计计入家族总伤害。
  * 管理端可增删改队伍、在编辑弹窗内一并维护成员与队长，每队上限固定 10 人。
  */
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { Modal, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import AvatarBubble from '@/components/AvatarBubble.vue'
 import { useDemo } from '@/stores/demo'
 import {
-  fetchTeams, createTeam, renameTeam, removeTeam, assignMembers, setCaptain,
+  fetchTeams, createTeam, renameTeam, removeTeam, assignMembers, setCaptain, defaultCaptainNotice,
 } from '@/services/abyssSchedule'
 import type { TeamView } from '@/api/abyss'
 
 const demo = useDemo()
+
+/** 头像统一按成员 ID 从档案取：队伍接口不带 avatar，但成员档案在个人中心改完后会刷新 */
+function avatarOf(memberId: string): string {
+  return demo.members.find((m) => m.id === memberId)?.avatar ?? ''
+}
 
 /** 每队名额上限固定 10（含队长）；队长置顶展示，下限不限 */
 const TEAM_SIZE_LIMIT = 10
@@ -107,6 +112,31 @@ function openEdit(team: TeamView) {
   formCaptainId.value = team.captain?.id
   formOpen.value = true
 }
+/** 队长变动公告编辑弹窗：预填默认文案，家族管理可修改后确认发布 */
+const noticeOpen = ref(false)
+const noticeForm = reactive({ title: '', content: '' })
+interface NoticeDraft { title: string; content: string }
+let noticeResolve: ((v: NoticeDraft | null) => void) | null = null
+
+/** 打开公告编辑框，返回用户确认的文案；取消返回 null（不发公告） */
+function askCaptainNotice(teamName: string, newCaptainName: string): Promise<NoticeDraft | null> {
+  noticeForm.title = `${teamName}队长变动通知`
+  noticeForm.content = defaultCaptainNotice(teamName, newCaptainName)
+  noticeOpen.value = true
+  return new Promise((resolve) => { noticeResolve = resolve })
+}
+function onNoticeOk() {
+  if (!noticeForm.content.trim()) { message.warning('公告内容不能为空'); return }
+  noticeResolve?.({ title: noticeForm.title.trim() || '队长变动通知', content: noticeForm.content.trim() })
+  noticeResolve = null
+  noticeOpen.value = false
+}
+function onNoticeCancel() {
+  noticeResolve?.(null)
+  noticeResolve = null
+  noticeOpen.value = false
+}
+
 async function submitTeam() {
   if (!formName.value.trim()) { message.warning('请填写队伍名称'); return }
   if (selectedIds.value.length > TEAM_SIZE_LIMIT) {
@@ -114,11 +144,22 @@ async function submitTeam() {
     return
   }
 
+  const teamName = formName.value.trim()
+  // 队长有变动（含新建队伍首次设队长）→ 先弹可编辑公告框；
+  // 取消则整次保存中止，避免成员已变更但队长/公告不一致
+  let notice: NoticeDraft | null = null
+  const oldCaptainId = editingId.value ? formTeam.value.captain?.id : null
+  if (formCaptainId.value && formCaptainId.value !== oldCaptainId && selectedIds.value.includes(formCaptainId.value)) {
+    const newName = demo.members.find((m) => m.id === formCaptainId.value)
+    notice = await askCaptainNotice(teamName, newName?.nameDisplay || newName?.name || '新队长')
+    if (!notice) return
+  }
+
   let savedId = editingId.value
   if (savedId) {
-    if (!await renameTeam(savedId, formName.value.trim(), formNote.value.trim())) return
+    if (!await renameTeam(savedId, teamName, formNote.value.trim())) return
   } else {
-    savedId = await createTeam(formName.value.trim(), formNote.value.trim())
+    savedId = await createTeam(teamName, formNote.value.trim())
     if (!savedId) { formOpen.value = false; await reload(); return }
   }
 
@@ -126,7 +167,7 @@ async function submitTeam() {
   if (!await assignMembers(savedId, selectedIds.value)) { await reload(); return }
   // 队长必须在成员列表内，故放在分配成员之后设置
   if (formCaptainId.value && selectedIds.value.includes(formCaptainId.value)) {
-    if (!await setCaptain(savedId, formCaptainId.value)) { await reload(); return }
+    if (!await setCaptain(savedId, formCaptainId.value, notice ?? undefined)) { await reload(); return }
   }
   formOpen.value = false
   await reload()
@@ -144,7 +185,10 @@ function confirmDelete(team: TeamView) {
 }
 
 async function changeCaptain(team: TeamView, memberId: string) {
-  if (await setCaptain(team.id, memberId)) await reload()
+  const newName = demo.members.find((m) => m.id === memberId)
+  const notice = await askCaptainNotice(team.name, newName?.nameDisplay || newName?.name || '新队长')
+  if (!notice) return
+  if (await setCaptain(team.id, memberId, notice)) await reload()
 }
 </script>
 
@@ -164,14 +208,14 @@ async function changeCaptain(team: TeamView, memberId: string) {
         </header>
         <!-- 队长单独醒目展示（深渊作战的指挥核心） -->
         <div class="abyss__captain-row">
-          <AvatarBubble :name="team.captain?.name || '空'" :size="30" />
+          <AvatarBubble :name="team.captain?.name || '空'" :avatar="team.captain ? avatarOf(team.captain.id) : ''" :size="30" />
           <span class="abyss__captain-label">队长</span>
           <strong>{{ team.captain?.name || '未设置' }}</strong>
           <span v-if="!team.captain" class="abyss__captain-tip">在编辑中设置</span>
         </div>
         <div class="abyss__members">
           <div v-for="member in team.members.filter((m) => !m.captain).slice(0, TEAM_SIZE_LIMIT - 1)" :key="member.id" class="abyss__member">
-            <AvatarBubble :name="member.name" :size="24" />
+            <AvatarBubble :name="member.name" :avatar="avatarOf(member.id)" :size="24" />
             <span class="abyss__member-name">{{ member.name }}</span>
             <button type="button" class="abyss__mini" @click="changeCaptain(team, member.id)">设队长</button>
           </div>
@@ -207,6 +251,23 @@ async function changeCaptain(team: TeamView, memberId: string) {
         </div>
       </div>
     </a-modal>
+
+    <!-- 队长变动公告：默认文案已预填，家族管理可修改后发布（仅本队成员可见） -->
+    <a-modal
+      v-model:open="noticeOpen"
+      title="队长变动公告"
+      ok-text="确认并发布"
+      cancel-text="取消"
+      :width="560"
+      @ok="onNoticeOk"
+      @cancel="onNoticeCancel"
+    >
+      <div class="abyss__notice">
+        <p class="abyss__notice-tip">队长变动将同步发布一条本队可见的公告，文案已默认生成，可按需修改。</p>
+        <label>公告标题 <a-input v-model:value="noticeForm.title" maxlength="60" /></label>
+        <label>公告内容 <a-textarea v-model:value="noticeForm.content" :rows="4" maxlength="300" show-count /></label>
+      </div>
+    </a-modal>
   </main>
 </template>
 
@@ -236,6 +297,10 @@ async function changeCaptain(team: TeamView, memberId: string) {
   &__ops { @include _mixins.flex-between; margin-top: _tokens.$sp-4; padding-top: _tokens.$sp-3; border-top: 1px solid _tokens.$border-color;
     button { font-size: 11px; color: _tokens.$text-secondary; &:hover { color: _tokens.$brand-purple; } }
     .abyss__danger { color: _tokens.$color-danger; }
+  }
+  &__notice { display: grid; gap: _tokens.$sp-3;
+    &-tip { margin: 0; padding: _tokens.$sp-2 _tokens.$sp-3; border-radius: _tokens.$radius-md; background: rgba(_tokens.$brand-purple, .06); color: _tokens.$text-secondary; font-size: 12px; line-height: 1.6; }
+    label { display: grid; gap: 6px; font-size: 12px; color: _tokens.$text-secondary; }
   }
   &__empty { @include _mixins.card; grid-column: 1 / -1; padding: _tokens.$sp-8; text-align: center; color: _tokens.$text-muted; font-size: 12px; }
   &__form { display: grid; gap: _tokens.$sp-4; label { display: grid; gap: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-secondary; } }

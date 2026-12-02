@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /** 积分规则：名次区间 / 伤害门槛 / 出勤 + 加分项配置（由家族管理配置） */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Input, InputNumber, Modal, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { useRoute } from 'vue-router'
 import { useDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
 import { toggleRule, saveRRule, removeRule } from '@/services/points'
@@ -16,6 +17,16 @@ import type { PointRulePayload } from '@/api/points'
 const demo = useDemo()
 const session = useSession()
 const canManage = computed(() => can('rules', session))
+
+/** 从积分详情点击规则名跳转过来时，自动滚动并高亮对应规则卡片 */
+const route = useRoute()
+const focusedRuleId = ref(String(route.query.focus ?? ''))
+watch(() => route.query.focus, (value) => { focusedRuleId.value = String(value ?? '') })
+watch([focusedRuleId, () => demo.tenant.rules], async ([id]) => {
+  if (!id) return
+  await nextTick()
+  document.querySelector(`[data-rule-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}, { immediate: true })
 
 async function onToggle(ruleId: string): Promise<void> {
   const rule = demo.tenant.rules.find((item) => item.id === ruleId)
@@ -83,7 +94,7 @@ function isAutoRule(rule: PointRule): boolean { return !!rule.over?.trigger }
 function triggerLabel(rule: PointRule): string {
   return rule.over?.trigger === 'upload' ? '上传即结算'
     : rule.over?.trigger === 'monthEnd' ? '月末出勤'
-      : rule.over?.trigger === 'monthEndAbsent' ? '月末请假扣分' : ''
+      : rule.over?.trigger === 'monthEndAbsent' ? '请假自动扣分' : ''
 }
 
 async function saveRule(): Promise<void> {
@@ -260,7 +271,8 @@ async function toggleDeductItem(item: PointDeductItem): Promise<void> {
     </section>
 
     <section class="rules__list">
-      <article v-for="rule in demo.tenant.rules" :key="rule.id" class="rules__card">
+      <article v-for="rule in demo.tenant.rules" :key="rule.id" :data-rule-id="rule.id"
+        :class="{ 'is-focused': focusedRuleId === rule.id }" class="rules__card">
         <header>
           <div>
             <h2>{{ rule.name }}</h2>
@@ -326,12 +338,12 @@ async function toggleDeductItem(item: PointDeductItem): Promise<void> {
         <div class="rules__sub rules__sub--auto">
           <div class="rules__sub-head"><strong>自动触发</strong></div>
           <div class="rules__auto-opts">
-            <button type="button" :class="{ 'is-active': autoTrigger === '' }" @click="setAutoTrigger('')">手动结算</button>
-            <button type="button" :class="{ 'is-active': autoTrigger === 'upload' }" @click="setAutoTrigger('upload')">上传即结算</button>
+            <button type="button" :class="{ 'is-active': autoTrigger === '' }" @click="setAutoTrigger('')">手动结算（接口保留）</button>
+            <button type="button" :class="{ 'is-active': autoTrigger === 'upload' }" @click="setAutoTrigger('upload')">上传即加分</button>
             <button type="button" :class="{ 'is-active': autoTrigger === 'monthEnd' }" @click="setAutoTrigger('monthEnd')">月末出勤奖励</button>
-            <button type="button" :class="{ 'is-active': autoTrigger === 'monthEndAbsent' }" @click="setAutoTrigger('monthEndAbsent')">月末请假扣分</button>
+            <button type="button" :class="{ 'is-active': autoTrigger === 'monthEndAbsent' }" @click="setAutoTrigger('monthEndAbsent')">请假自动扣分</button>
           </div>
-          <p class="rules__help">上传即结算：每次导入战报按优先级自动命中；月末出勤奖励：本月最后周五上传后按达标次数发分；月末请假扣分：未参与或混三（挑战次数低于阈值）均计入请假，达阈值自动扣分。</p>
+          <p class="rules__help">上传即加分：每次导入战报按优先级自动命中；月末出勤奖励：本月最后周五上传后按达标次数发分；请假自动扣分：每次上传都按本月累计出勤判断，未参与或混三（挑战次数低于阈值）计入请假，达到次数即扣分，每人每月只扣一次。</p>
           <div v-if="autoTrigger === 'monthEnd'" class="rules__auto-fields">
             <label class="rules__field"><span>单次伤害达标线</span><InputNumber v-model:value="ruleForm.over!.damageFloor" :min="1" style="width:100%" /><small class="rules__help">伤害 ≥ 该值记一次达标，如 44000000。</small></label>
             <label class="rules__field"><span>本月需达标次数</span><InputNumber v-model:value="ruleForm.over!.qualifiedTimes" :min="1" style="width:100%" /><small class="rules__help">每周五一次，一个月约 4 次。</small></label>
@@ -396,7 +408,9 @@ async function toggleDeductItem(item: PointDeductItem): Promise<void> {
 @use '@/assets/scss/_tokens.scss' as _tokens;
 .rules {
   &__list { display: grid; grid-template-columns: repeat(2, 1fr); gap: _tokens.$sp-4; }
-  &__card { @include _mixins.card; padding: _tokens.$sp-5; header { @include _mixins.flex-between; h2 { font-family: _tokens.$font-title; font-size: 15px; } p { margin-top: _tokens.$sp-1; color: _tokens.$text-secondary; font-size: 11px; } } }
+  &__card { @include _mixins.card; padding: _tokens.$sp-5; scroll-margin: 24px; header { @include _mixins.flex-between; h2 { font-family: _tokens.$font-title; font-size: 15px; } p { margin-top: _tokens.$sp-1; color: _tokens.$text-secondary; font-size: 11px; } }
+    &.is-focused { border-color: _tokens.$brand-purple; box-shadow: 0 0 0 3px rgba(_tokens.$brand-purple, .14); }
+  }
   &__card-ops { @include _mixins.flex-center; gap: _tokens.$sp-2; button { padding: 3px 8px; border-radius: _tokens.$radius-sm; background: rgba(_tokens.$brand-purple, .08); color: _tokens.$brand-purple; font-size: 11px; &.is-danger { color: _tokens.$color-danger; background: rgba(_tokens.$color-danger, .08); } } }
   &__meta { display: grid; gap: _tokens.$sp-2; margin-top: _tokens.$sp-4; font-size: 11px; color: _tokens.$text-secondary; code { color: _tokens.$brand-purple; } }
   &__tiers { display: flex; flex-wrap: wrap; gap: _tokens.$sp-2; margin-top: _tokens.$sp-3; }

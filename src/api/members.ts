@@ -26,6 +26,21 @@ export function getMember(memberId: string): Promise<Member> {
   return request<Member>({ url: `/members/${encodeURIComponent(memberId)}`, method: 'GET' })
 }
 
+/** 出勤预警：按请假自动扣分规则口径统计本月请假次数（未参与 / 混三） */
+export interface AttendanceWarning {
+  memberId: string
+  uid: string
+  name: string
+  leaveCount: number
+  totalSessions: number
+  threshold: number
+  ruleName: string
+  level: 'normal' | 'warning' | 'danger'
+}
+export function getAttendanceWarnings(): Promise<AttendanceWarning[]> {
+  return request<AttendanceWarning[]>({ url: '/members/attendance-warnings', method: 'GET' })
+}
+
 /** 当前登录成员完整档案（替代前端 find(account)） */
 export function getMyProfile(): Promise<Member> {
   return request<Member>({ url: '/me', method: 'GET' })

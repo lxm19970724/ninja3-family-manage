@@ -68,9 +68,21 @@ export async function assignMembers(teamId: string, memberIds: string[]): Promis
   }
 }
 
-export async function setCaptain(teamId: string, memberId: string): Promise<boolean> {
+/** 队长变动公告默认文案（前端预填，家族管理可在弹窗中修改） */
+export function defaultCaptainNotice(teamName: string, newCaptainName: string): string {
+  return `${teamName}队长本周暂时调整为“${newCaptainName}”，由“${newCaptainName}”建深渊队伍，望周知。`
+}
+
+export async function setCaptain(
+  teamId: string,
+  memberId: string,
+  notice?: { title: string; content: string },
+): Promise<boolean> {
   try {
-    const res = await setTeamCaptainApi(teamId, memberId)
+    const res = await setTeamCaptainApi(teamId, {
+      memberId,
+      ...(notice ? { noticeTitle: notice.title, noticeContent: notice.content } : {}),
+    })
     if (!res.ok) { message.error(res.message); return false }
     message.success(res.message)
     return true

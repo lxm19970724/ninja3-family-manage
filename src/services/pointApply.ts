@@ -44,18 +44,18 @@ export async function removeItem(id: string): Promise<ServiceResult> {
   } catch (e) { return fail(e, '删除失败') }
 }
 
-export async function apply(itemId: string, reason: string): Promise<ServiceResult> {
+export async function apply(itemId: string, reason: string, attachments: string[] = []): Promise<ServiceResult> {
   try {
-    await submitApply(itemId, reason)
+    await submitApply(itemId, reason, attachments)
     return { ok: true, message: '加分申请已提交，等待审核' }
   } catch (e) { return fail(e, '提交失败') }
 }
 
-export async function review(id: string, action: 'approve' | 'reject'): Promise<ServiceResult> {
+export async function review(id: string, action: 'approve' | 'reject', reviewNote = ''): Promise<ServiceResult> {
   if (!can('points', useSession())) return { ok: false, message: '当前角色无权审核加分申请' }
   try {
     const operator = useSession().account || '管理端'
-    await reviewApplication(id, action, operator)
+    await reviewApplication(id, action, operator, reviewNote)
     await refreshDemo()
     return { ok: true, message: action === 'approve' ? '已通过，积分已发放' : '已驳回' }
   } catch (e) { return fail(e, '审核失败') }

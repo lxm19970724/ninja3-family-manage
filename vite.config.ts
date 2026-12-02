@@ -1,10 +1,17 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { createRequire } from 'node:module'
 import { resolve } from 'path'
 
+// vite-plugin-cesium 的 CJS 入口导出为 { default: fn }，用 createRequire 取默认函数
+const require = createRequire(import.meta.url)
+const cesiumModule = require('vite-plugin-cesium') as { default: (opts?: Record<string, unknown>) => import('vite').Plugin }
+const cesium = cesiumModule.default
+
 // @ → src；SCSS 自动注入令牌与 mixin
+// cesium 插件：dev 下代理 Cesium 静态资源、注入 widgets.css；build 下 external 全局 Cesium 并拷贝资源
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), cesium()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),

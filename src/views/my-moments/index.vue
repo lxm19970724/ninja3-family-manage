@@ -25,6 +25,9 @@ function nameOf(memberId: string): string {
     ?? getMemberByUid(memberId)?.name
     ?? memberId
 }
+function avatarOf(memberId: string): string {
+  return demo.members.find((item) => item.id === memberId)?.avatar ?? ''
+}
 async function publish(): Promise<void> {
   if (!me.value) { message.error('成员身份未登记'); return }
   if (await publishMoment(me.value.id, draft.value)) {
@@ -56,7 +59,7 @@ async function submitComment(id: string): Promise<void> {
     </section>
 
     <section class="composer">
-      <AvatarBubble :name="me?.nameDisplay ?? '成员'" :size="38" />
+      <AvatarBubble :name="me?.nameDisplay ?? session.name ?? '成员'" :avatar="me?.avatar ?? session.avatar" :size="38" />
       <div class="composer__body">
         <textarea v-model="draft" rows="2" placeholder="分享家族新鲜事…" />
         <button type="button" :disabled="!draft.trim()" @click="publish">发布动态</button>
@@ -65,7 +68,7 @@ async function submitComment(id: string): Promise<void> {
 
     <section class="feed">
       <article v-for="moment in sortedMoments" :key="moment.id" class="moment">
-        <AvatarBubble :name="nameOf(moment.memberId)" :size="38" />
+        <AvatarBubble :name="nameOf(moment.memberId)" :avatar="avatarOf(moment.memberId)" :size="38" />
         <div class="moment__body">
           <div class="moment__head"><strong>{{ nameOf(moment.memberId) }}</strong><span>{{ moment.time }}</span></div>
           <p class="moment__content">{{ moment.content }}</p>

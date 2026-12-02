@@ -7,11 +7,12 @@ import { can, useSession } from './session'
 import { useDemo } from './demo'
 import { loadManageApplications } from '@/services/pointApply'
 import { loadDeductions } from '@/services/pointDeduct'
-import type { PointDeduction } from '@/types'
+import { loadLedgerAppeals } from '@/services/points'
+import type { PointDeduction, PointLedger } from '@/types'
 
 export interface ApprovalItem {
   id: string
-  kind: 'point' | 'deduct' | 'redemption'
+  kind: 'point' | 'deduct' | 'adjust' | 'redemption'
   kindLabel: string
   title: string
   applicant: string
@@ -23,25 +24,30 @@ export interface ApprovalItem {
 
 const pointApplications = ref<Awaited<ReturnType<typeof loadManageApplications>>>([])
 const deductAppeals = ref<PointDeduction[]>([])
+const ledgerAppeals = ref<PointLedger[]>([])
 
 /** 可访问积分管理时拉取待审事项；其他角色保持空列表，避免无效请求 */
 export async function refreshApprovals(): Promise<void> {
   if (!can('points', useSession())) {
     pointApplications.value = []
     deductAppeals.value = []
+    ledgerAppeals.value = []
     return
   }
-  const [apps, appeals] = await Promise.all([
+  const [apps, appeals, ledger] = await Promise.all([
     loadManageApplications('pending'),
     loadDeductions('appealed'),
+    loadLedgerAppeals('appealed'),
   ])
   pointApplications.value = apps
   deductAppeals.value = appeals
+  ledgerAppeals.value = ledger
 }
 
 export function clearApprovals(): void {
   pointApplications.value = []
   deductAppeals.value = []
+  ledgerAppeals.value = []
 }
 
 export const approvalItems = computed<ApprovalItem[]>(() => {
@@ -72,6 +78,18 @@ export const approvalItems = computed<ApprovalItem[]>(() => {
         detail: d.appealReason || d.reason || '成员已发起申诉',
         time: d.appealedAt || d.createdAt,
         path: `/approvals?type=deduct&focus=${encodeURIComponent(d.id)}`,
+      })
+    })
+    ledgerAppeals.value.filter((a) => a.appealStatus === 'appealed').forEach((a) => {
+      items.push({
+        id: a.id,
+        kind: 'adjust',
+        kindLabel: '调整申诉',
+        title: `管理员减分 · ${a.amount} 分`,
+        applicant: a.memberName || demo.members.find((m) => m.id === a.memberId)?.nameDisplay || a.memberId,
+        detail: a.appealReason || a.reason || '成员已发起申诉',
+        time: a.appealedAt || a.time,
+        path: `/approvals?type=adjust&focus=${encodeURIComponent(a.id)}`,
       })
     })
   }

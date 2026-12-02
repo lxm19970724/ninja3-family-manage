@@ -1,16 +1,16 @@
 <script setup lang="ts">
-/** 深渊战报（画板 04/16）：100 行真值、absent 灰显、未登记 UID 提示、幂等结算 */
-import { computed, onMounted, ref, watch } from 'vue'
+/** 深渊战报（画板 04/16）：100 行真值、absent 灰显、未登记 UID 提示、上传即自动结算 */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Modal, Upload, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import KpiCard from '@/components/KpiCard.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import AvatarBubble from '@/components/AvatarBubble.vue'
 import RankBadge from '@/components/RankBadge.vue'
 import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
-import SettleModal from '@/components/modal/SettleModal.vue'
 import { useDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
-import { importAbyssReport, isWeekSettled, settleWeek } from '@/services/abyss'
+import { importAbyssReport } from '@/services/abyss'
 import { getReportsApi } from '@/api/abyss'
 import { parseAbyssExcel, type ParsedAbyssExcel } from '@/api/excelAbyss'
 import { latestFridayBefore } from '@/utils/abyssDate'
@@ -19,7 +19,6 @@ import type { AbyssReport } from '@/types'
 
 const demo = useDemo()
 const session = useSession()
-const settleOpen = ref(false)
 const week = ref(demo.abyssReport.week)
 
 /** 家族管理员（records 权限）可切换历史战报；普通成员仅看最近一期 */
@@ -47,7 +46,40 @@ async function loadReports(): Promise<void> {
     reportLoading.value = false
   }
 }
-onMounted(loadReports)
+/**
+ * 表格区高度固定（由视口决定），每页条数按实际可用高度自适应：
+ * 尽量填满卡片，不留大块空白；同时不触发页面或表格内部滚动条。
+ */
+const panelRef = ref<HTMLElement | null>(null)
+const pageSize = ref(8)
+let resizeObserver: ResizeObserver | null = null
+
+function fitPageSize(): void {
+  const el = panelRef.value
+  if (!el) return
+  const style = getComputedStyle(el)
+  const padding = parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0')
+  const heightOf = (selector: string): number => el.querySelector(selector)?.getBoundingClientRect().height ?? 0
+  const toolbar = heightOf('.data-table__toolbar')
+  const thead = heightOf('.ant-table-thead')
+  const pagination = heightOf('.ant-pagination')
+  const row = heightOf('.ant-table-tbody tr') || 42
+  // 12px / 12px 为工具栏下边距与分页上边距
+  const available = el.clientHeight - padding - toolbar - thead - pagination - 24
+  const next = Math.max(3, Math.min(20, Math.floor(available / row)))
+  if (next !== pageSize.value) pageSize.value = next
+}
+
+onMounted(async () => {
+  await loadReports()
+  await nextTick()
+  fitPageSize()
+  if (panelRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => fitPageSize())
+    resizeObserver.observe(panelRef.value)
+  }
+})
+onBeforeUnmount(() => resizeObserver?.disconnect())
 
 /** 当前展示战报：管理员按选中 id 切换；普通成员固定为最近一期 */
 const currentReport = computed<AbyssReport>(() => {
@@ -57,7 +89,7 @@ const currentReport = computed<AbyssReport>(() => {
   return demo.abyssReport
 })
 
-/** 切换战报时同步结算周次，副标题只展示归属时间 */
+/** 切换战报时同步周次，副标题只展示归属时间 */
 watch(currentReport, (report) => { week.value = report.week })
 const reportTimeLabel = computed(() => fridayOf(currentReport.value))
 
@@ -86,8 +118,6 @@ const unregistered = computed(() => currentReport.value.rows.filter((row) => row
 const qualified = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'qualified').length)
 const mixed3 = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'mixed3').length)
 const unqualified = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'unqualified').length)
-const settled = ref(false)
-watch(week, async (w) => { settled.value = await isWeekSettled(w) }, { immediate: true })
 
 const importOpen = ref(false)
 const importing = ref(false)
@@ -110,12 +140,18 @@ const columns: DataTableColumn[] = [
   { title: '结算状态', dataIndex: 'state', width: 110 },
 ]
 
+/** 头像按 UID 从成员档案取，个人中心改完后与全站同步 */
+function avatarOf(uid: string): string {
+  return demo.members.find((m) => m.account === uid)?.avatar ?? ''
+}
+
 const rows = computed<Record<string, unknown>[]>(() => currentReport.value.rows
   .filter((row) => stateFilter.value === 'all' || stateOf(row) === stateFilter.value)
   .map((row) => ({
     id: `row-${row.rank}`,
     rank: row.rank,
     name: row.nameDisplay,
+    avatar: avatarOf(row.uid),
     uid: row.uid,
     damage: formatDamage(row.damage),
     challenges: row.challenges,
@@ -166,17 +202,6 @@ async function onConfirmAbyssImport(): Promise<void> {
   }
 }
 
-async function confirmSettle(createMissing: boolean): Promise<void> {
-  const report = currentReport.value
-  const outcome = await settleWeek({
-    week: report.week || week.value,
-    operator: session.account || '烟火',
-    createMissing,
-    reportId: report.id,
-  })
-  message[outcome.ok ? 'success' : 'error'](outcome.message)
-  if (outcome.ok) { settleOpen.value = false; settled.value = true }
-}
 </script>
 
 <template>
@@ -191,8 +216,7 @@ async function confirmSettle(createMissing: boolean): Promise<void> {
           placeholder="选择历史战报"
           :options="reports.map((r) => ({ value: r.id, label: `${fridayOf(r)} 战报` }))"
         />
-        <button type="button" class="records__ghost" @click="openImport">导入战绩表</button>
-        <button type="button" class="records__primary" @click="settleOpen = true">战报结算</button>
+        <button type="button" class="records__primary" @click="openImport">导入战绩表</button>
       </template>
     </PageHeader>
 
@@ -204,17 +228,23 @@ async function confirmSettle(createMissing: boolean): Promise<void> {
     </section>
 
     <div v-if="unregistered" class="records__alert">
-      第 65 名「鱼忆七秒梦」UID <strong>702084278</strong> 不在成员表：结算前需补建账号；结算弹窗中可一键补建。
+      第 65 名「鱼忆七秒梦」UID <strong>702084278</strong> 不在成员表：导入时会自动补建账号（密码为 UID）。
     </div>
 
-    <section class="records__panel">
-      <DataTable :columns="columns" :rows="rows" search-placeholder="搜索昵称 / UID" :page-size="12">
+    <section ref="panelRef" class="records__panel">
+      <DataTable :columns="columns" :rows="rows" search-placeholder="搜索昵称 / UID" :page-size="pageSize">
         <template #toolbar>
           <a-select v-model:value="stateFilter" class="records__state-filter" :options="STATE_OPTIONS" />
         </template>
         <template #cell="{ column, record, text }">
           <span :class="{ 'is-absent': record.absent === true, 'is-missing': record.uid === '702084278' }">
             <template v-if="column.dataIndex === 'rank'"><RankBadge :rank="Number(record.rank)" :size="32" /></template>
+            <template v-else-if="column.dataIndex === 'name'">
+              <span class="records__name">
+                <AvatarBubble :name="String(record.name ?? '')" :avatar="String(record.avatar ?? '')" :size="26" />
+                <span>{{ record.name }}</span>
+              </span>
+            </template>
             <template v-else-if="column.dataIndex === 'state'">
               <StatusTag
                 :value="String(record.state)"
@@ -242,23 +272,15 @@ async function confirmSettle(createMissing: boolean): Promise<void> {
         <Upload.Dragger :show-upload-list="false" :before-upload="onPickAbyssFile" accept=".xlsx,.xls,.csv">
           <p class="records__upload-icon">↑</p>
           <p>点击或拖拽深渊挑战战绩表 Excel 到此处</p>
-          <p class="records__upload-hint">表头需包含「名次」「UID」「昵称」「伤害」「挑战次数」；支持「昵称（UID）」混合列自动拆分。导入后按 UID 自动开号，未在表中的成员标记退出并锁定</p>
+          <p class="records__upload-hint">表头需包含「名次」「UID」「昵称」「伤害」「挑战次数」；支持「昵称（UID）」混合列自动拆分。文件名请带挑战日期（如 2026-11-27_深渊战报.xlsx），同一天重复上传会以最后一次文件为准并重新结算。</p>
         </Upload.Dragger>
         <p v-if="importError" class="records__error">{{ importError }}</p>
         <p v-else-if="parsed" class="records__parsed">
-          已解析 {{ parsed.rows.length }} 行 · 有效 UID {{ parsed.rows.filter((r) => r.uid).length }} 条 · 周次 {{ parsed.week || week }}
+          已解析 {{ parsed.rows.length }} 行 · 有效 UID {{ parsed.rows.filter((r) => r.uid).length }} 条 · 战报日期 {{ parsed.date }}<span v-if="parsed.date !== parsed.week"> · 周次 {{ parsed.week || week }}</span>
         </p>
       </div>
     </Modal>
 
-    <SettleModal
-      :open="settleOpen"
-      :report="currentReport"
-      :members="demo.members"
-      :settled="settled"
-      @confirm="confirmSettle"
-      @cancel="settleOpen = false"
-    />
   </main>
 </template>
 
@@ -267,14 +289,51 @@ async function confirmSettle(createMissing: boolean): Promise<void> {
 @use '@/assets/scss/_mixins.scss' as _mixins;
 @use '@/assets/scss/_tokens.scss' as _tokens;
 .records {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: _tokens.$sp-3;
+
+  :deep(.page-header) { flex-shrink: 0; }
   &__ghost, &__primary { padding: 8px 16px; border-radius: _tokens.$radius-md; font-size: 12px; }
   &__ghost { border: 1px solid _tokens.$border-color; background: _tokens.$card-white; color: _tokens.$text-secondary; }
   &__primary { background: _tokens.$brand-purple; color: _tokens.$text-inverse; }
-  &__kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: _tokens.$sp-4; margin-bottom: _tokens.$sp-4; }
+  &__kpis {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: _tokens.$sp-3;
+    flex-shrink: 0;
+    :deep(.kpi-card) { padding: _tokens.$sp-3 _tokens.$sp-4; }
+    :deep(.kpi-card__value) { margin-top: _tokens.$sp-1; font-size: 24px; }
+    :deep(.kpi-card__foot) { margin-top: _tokens.$sp-1; }
+  }
   &__history { min-width: 150px; }
   &__state-filter { width: 170px; }
-  &__alert { margin-bottom: _tokens.$sp-4; padding: _tokens.$sp-4; border-left: 3px solid _tokens.$brand-coral; border-radius: _tokens.$radius-md; background: rgba(_tokens.$brand-coral, .08); color: _tokens.$text-secondary; font-size: 12px; strong { color: _tokens.$brand-coral; } }
-  &__panel { @include _mixins.card; padding: _tokens.$sp-5; :deep(.is-absent) { opacity: .42; } :deep(.is-missing) { color: _tokens.$brand-coral; font-weight: 600; } }
+  &__name { display: inline-flex; align-items: center; gap: #{_tokens.$sp-2}; vertical-align: middle; }
+  &__alert {
+    flex-shrink: 0;
+    padding: _tokens.$sp-3 _tokens.$sp-4; border-left: 3px solid _tokens.$brand-coral;
+    border-radius: _tokens.$radius-md; background: rgba(_tokens.$brand-coral, .08);
+    color: _tokens.$text-secondary; font-size: 12px; strong { color: _tokens.$brand-coral; }
+  }
+  // 列表区占满剩余视口：固定高度不随分页跳动，页面与表格都不出滚动条
+  &__panel {
+    @include _mixins.card;
+    display: flex; flex-direction: column; flex: 1; min-height: 0;
+    padding: _tokens.$sp-4;
+    :deep(.is-absent) { opacity: .42; }
+    :deep(.is-missing) { color: _tokens.$brand-coral; font-weight: 600; }
+    :deep(.data-table),
+    :deep(.ant-table-wrapper),
+    :deep(.ant-spin-nested-loading),
+    :deep(.ant-spin-container),
+    :deep(.ant-table),
+    :deep(.ant-table-container) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    :deep(.data-table__toolbar) { flex-shrink: 0; margin-bottom: _tokens.$sp-3; }
+    :deep(.ant-table-content) { flex: 1; min-height: 0; }
+    :deep(.ant-table-thead > tr > th) { padding: 8px _tokens.$sp-3; }
+    :deep(.ant-table-tbody > tr > td) { padding: 8px _tokens.$sp-3; }
+    :deep(.ant-pagination) { margin: _tokens.$sp-3 0 0; flex-shrink: 0; }
+  }
   &__upload-icon { margin: 0; font-size: 26px; color: _tokens.$brand-purple; }
   &__upload-hint { color: _tokens.$text-muted; font-size: 11px; }
   &__error { margin-top: _tokens.$sp-3; color: _tokens.$brand-coral; font-size: 12px; }

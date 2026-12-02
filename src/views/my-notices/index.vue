@@ -45,6 +45,7 @@ function close(): void {
           <div class="notice-list__row">
             <StatusTag v-if="item.pinned" value="pinned" label="置顶" tone="coral" />
             <StatusTag v-else :value="item.kind" :label="item.kind" :tone="item.kind === '公告' ? 'purple' : 'blue'" />
+            <StatusTag v-if="item.teamId" value="team" label="本队" tone="green" />
             <strong>{{ item.title }}</strong>
             <span class="notice-list__time">{{ item.publishedAt }} · {{ item.publisher }}</span>
           </div>

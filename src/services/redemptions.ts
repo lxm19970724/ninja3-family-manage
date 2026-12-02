@@ -1,4 +1,4 @@
-/** 兑换服务：审核、成员申请（真实后端接口，冻结/扣减事务在后端） */
+/** 兑换服务：审核、成员申请（真实后端接口，提交即扣减事务在后端） */
 import type { RedeemInput } from '@/types'
 import { reviewRedemptionApi, submitRedemptionApi, saveRewardItem, toggleRewardItem, deleteRewardItem } from '@/api/redemptions'
 import { refreshDemo } from '@/stores/demo'
@@ -6,11 +6,11 @@ import { can, useSession } from '@/stores/session'
 
 export interface ServiceResult { ok: boolean; message: string }
 
-/** 管理端审核：approve 冻结 / reject 不动 / fulfill 扣减（后端状态机守卫） */
-export async function reviewRedemption(id: string, action: 'approve' | 'reject' | 'fulfill', operator: string): Promise<ServiceResult> {
+/** 管理端审核：提交时已扣减 / approve 待发放 / reject 返还积分 / fulfill 仅发放商品（后端状态机守卫） */
+export async function reviewRedemption(id: string, action: 'approve' | 'reject' | 'fulfill', operator: string, reviewNote = ''): Promise<ServiceResult> {
   if (!can('redemptions', useSession())) return { ok: false, message: '当前角色无权审核兑换' }
   try {
-    const result = await reviewRedemptionApi(id, action, operator)
+    const result = await reviewRedemptionApi(id, action, operator, reviewNote)
     await refreshDemo()
     return { ok: result.ok, message: result.message || `兑换单已${action === 'approve' ? '通过' : action === 'reject' ? '驳回' : '发放'}` }
   } catch (e) {

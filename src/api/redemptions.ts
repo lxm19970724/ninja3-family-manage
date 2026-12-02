@@ -47,11 +47,11 @@ export function getRedemptions(params: {
   return request<PageResult<Redemption>>({ url: '/redemptions', method: 'GET', params })
 }
 
-export function reviewRedemptionApi(id: string, action: string, operator: string): Promise<BizResult> {
+export function reviewRedemptionApi(id: string, action: string, operator: string, reviewNote?: string): Promise<BizResult> {
   return request<BizResult>({
     url: `/redemptions/${encodeURIComponent(id)}/review`,
     method: 'POST',
-    data: { action, operator },
+    data: { action, operator, reviewNote },
   })
 }
 

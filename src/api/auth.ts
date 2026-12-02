@@ -14,9 +14,17 @@ export interface LoginResult {
   identity?: string | null
   tenantId: string
   memberId: string | null
+  /** 成员头像：preset:N 或 /api/files/avatars/... */
+  avatar?: string | null
   homePath: string
   plan: string
   expireAt: string
+  /** 地区资料是否已录入完整 */
+  regionCompleted?: boolean
+  /** 是否分发平台账号（豁免地区强制录入） */
+  distributedAccount?: boolean
+  /** 后端权威判定：是否必须录入地区后才能使用系统 */
+  regionRequired?: boolean
 }
 
 export interface MeResult {
@@ -30,6 +38,14 @@ export interface MeResult {
   tenantId: string
   memberId: string | null
   status: string
+  /** 成员头像：preset:N 或 /api/files/avatars/... */
+  avatar?: string | null
+  /** 地区资料是否已录入完整 */
+  regionCompleted?: boolean
+  /** 是否分发平台账号（豁免地区强制录入） */
+  distributedAccount?: boolean
+  /** 后端权威判定：是否必须录入地区后才能使用系统 */
+  regionRequired?: boolean
 }
 
 /** 登录：成功后自动写入 JWT（token 由响应拦截器解包后返回） */

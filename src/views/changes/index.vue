@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { Select } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import AvatarBubble from '@/components/AvatarBubble.vue'
 import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
 import { useDemo } from '@/stores/demo'
 import { useSession } from '@/stores/session'
@@ -38,6 +39,11 @@ function displayOperator(account: string): string {
   return account
 }
 
+/** 成员头像统一从成员档案取，保证个人中心改完后这里同步刷新 */
+function avatarOf(memberId: string | null): string {
+  return demo.members.find((m) => m.id === memberId)?.avatar ?? ''
+}
+
 const rows = computed<Record<string, unknown>[]>(() => demo.changes
   .filter((entry) => typeFilter.value === 'all' || entry.type === typeFilter.value)
   .map((entry) => ({
@@ -46,6 +52,7 @@ const rows = computed<Record<string, unknown>[]>(() => demo.changes
     sourceLabel: SOURCE_LABEL[entry.source] ?? entry.source,
     displayDesc: IMPORT_DESC[entry.source] ?? entry.desc,
     displayOperator: displayOperator(entry.operator),
+    avatar: avatarOf(entry.memberId),
   })))
 
 const columns: DataTableColumn[] = [
@@ -68,7 +75,13 @@ const columns: DataTableColumn[] = [
     <section class="changes__panel">
       <DataTable :columns="columns" :rows="rows" search-placeholder="搜索成员 / 说明" :page-size="12">
         <template #cell="{ column, record }">
-          <template v-if="column.dataIndex === 'typeLabel'">
+          <template v-if="column.dataIndex === 'name'">
+            <div class="changes__member">
+              <AvatarBubble :name="String(record.name ?? '')" :avatar="String(record.avatar ?? '')" :size="24" />
+              <span>{{ record.name }}</span>
+            </div>
+          </template>
+          <template v-else-if="column.dataIndex === 'typeLabel'">
             <StatusTag :value="String(record.type)" :label="String(record.typeLabel)" :tone="record.type === 'join' ? 'green' : record.type === 'left' || record.type === 'removed' ? 'coral' : 'purple'" />
           </template>
           <template v-else-if="column.dataIndex === 'sourceLabel'">
@@ -84,5 +97,7 @@ const columns: DataTableColumn[] = [
 
 @use '@/assets/scss/_mixins.scss' as _mixins;
 @use '@/assets/scss/_tokens.scss' as _tokens;
-.changes { &__panel { @include _mixins.card; padding: _tokens.$sp-5; } &__select { width: 150px; } &__source { color: _tokens.$text-secondary; font-size: 11px; } }
+.changes { &__panel { @include _mixins.card; padding: _tokens.$sp-5; } &__select { width: 150px; } &__source { color: _tokens.$text-secondary; font-size: 11px; }
+  &__member { display: flex; align-items: center; gap: #{_tokens.$sp-2}; }
+}
 </style>

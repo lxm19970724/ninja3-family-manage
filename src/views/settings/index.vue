@@ -5,7 +5,7 @@ import { Input, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useDemo } from '@/stores/demo'
-import { can, ROLE_LABEL, useSession } from '@/stores/session'
+import { can, useSession } from '@/stores/session'
 import { saveProfile as saveProfileApi, addTitle as addTitleApi, deleteTitle as deleteTitleApi } from '@/services/tenant'
 import { getTenant } from '@/api/tenant'
 import { uploadAvatar } from '@/api/upload'
@@ -93,8 +93,6 @@ const avatarUrl = computed(() => {
 const avatarInitial = computed(() => (form.name?.trim?.().charAt(0) || '家').toUpperCase())
 
 const canEdit = computed(() => can('settings', session))
-const accountDisplay = computed(() => session.name || session.account || '—')
-const accountRole = computed(() => ROLE_LABEL[session.role] || session.identity || session.role)
 
 /** 选择/拖拽图片后直接上传，成功后回填 URL 并同步到家族资料 */
 async function pickAvatar(file?: File): Promise<void> {

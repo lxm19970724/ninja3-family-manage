@@ -44,6 +44,11 @@ export function getLedger(params: { keyword?: string; page?: number; size?: numb
   return request<PageResult<PointLedger>>({ url: '/points/ledger', method: 'GET', params })
 }
 
+/** 成员本人积分流水（无需 points 权限） */
+export function getMyLedger(params: { keyword?: string; page?: number; size?: number } = {}): Promise<PageResult<PointLedger>> {
+  return request<PageResult<PointLedger>>({ url: '/me/point-ledger', method: 'GET', params })
+}
+
 export function adjustPointsApi(payload: {
   memberIds: string[]
   amount: number
@@ -56,4 +61,25 @@ export function adjustPointsApi(payload: {
 
 export function checkLedgerApi(): Promise<PointLedger> {
   return request<PointLedger>({ url: '/points/ledger/check', method: 'POST' })
+}
+
+/** 成员本人：对手动减分流水提交申诉（理由 + 凭证图片） */
+export function appealLedgerApi(ledgerId: string, reason: string, attachments: string[] = []): Promise<PointLedger> {
+  return request<PointLedger>({
+    url: `/me/point-ledger/${encodeURIComponent(ledgerId)}/appeal`,
+    method: 'POST', data: { reason, attachments },
+  })
+}
+
+/** 管理端：手动减分流水申诉列表 */
+export function getLedgerAppealsApi(status = 'appealed'): Promise<PointLedger[]> {
+  return request<PointLedger[]>({ url: '/point-ledger/appeals', method: 'GET', params: { status } })
+}
+
+/** 管理端：审核手动减分流水申诉 */
+export function reviewLedgerAppealApi(ledgerId: string, action: 'approve' | 'reject', note: string, operator: string): Promise<PointLedger> {
+  return request<PointLedger>({
+    url: `/point-ledger/appeals/${encodeURIComponent(ledgerId)}/review`,
+    method: 'POST', data: { action, note, operator },
+  })
 }

@@ -25,8 +25,24 @@ export function deleteApplyItem(itemId: string): Promise<boolean> {
   return request<boolean>({ url: `/point-apply-items/${encodeURIComponent(itemId)}`, method: 'DELETE' })
 }
 
-export function submitApply(itemId: string, reason: string): Promise<PointApplication> {
-  return request<PointApplication>({ url: '/me/point-applications', method: 'POST', data: { itemId, reason } })
+/** 上传申请凭证图片，返回可访问 URL；提交申请时随 attachments 一起保存 */
+export function uploadApplicationImage(file: File): Promise<{ url: string }> {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ url: string }>({
+    url: '/me/point-applications/images',
+    method: 'POST',
+    data: form,
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export function submitApply(itemId: string, reason: string, attachments: string[] = []): Promise<PointApplication> {
+  return request<PointApplication>({
+    url: '/me/point-applications',
+    method: 'POST',
+    data: { itemId, reason, attachments },
+  })
 }
 
 export function getMyApplications(status?: string): Promise<PageResult<PointApplication>> {
@@ -39,9 +55,9 @@ export function getApplications(params: { status?: string; page?: number; size?:
   return request<PageResult<PointApplication>>({ url: '/point-applications', method: 'GET', params })
 }
 
-export function reviewApplication(id: string, action: 'approve' | 'reject', operator: string): Promise<PointApplication> {
+export function reviewApplication(id: string, action: 'approve' | 'reject', operator: string, reviewNote?: string): Promise<PointApplication> {
   return request<PointApplication>({
     url: `/point-applications/${encodeURIComponent(id)}/review`,
-    method: 'POST', data: { action, operator },
+    method: 'POST', data: { action, operator, reviewNote },
   })
 }
