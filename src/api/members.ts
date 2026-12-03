@@ -33,6 +33,10 @@ export interface AttendanceWarning {
   name: string
   leaveCount: number
   totalSessions: number
+  /** 单周最多请假次数（月内各周最大值） */
+  weeklyLeaveCount: number
+  /** 每周请假上限，0 = 不允许请假 */
+  weeklyThreshold: number
   threshold: number
   ruleName: string
   level: 'normal' | 'warning' | 'danger'

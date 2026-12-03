@@ -86,7 +86,10 @@ async function demoAutoAnnounce(): Promise<void> {
               <strong>{{ getMemberByUid(moment.memberId)?.nameDisplay ?? moment.memberId }}</strong>
               <span>{{ moment.time }}</span>
             </div>
-            <p>{{ moment.content }}</p>
+            <p v-if="moment.content">{{ moment.content }}</p>
+            <div v-if="moment.images?.length" class="content__moment-images">
+              <img v-for="(url, index) in moment.images" :key="url + index" :src="url" :alt="`动态图片 ${index + 1}`" />
+            </div>
             <div class="content__meta">
               <span>♡ {{ moment.likes }} · 评论 {{ moment.comments.length }}</span>
               <button type="button" @click="moderate(moment.id, true)">通过</button>
@@ -118,6 +121,7 @@ async function demoAutoAnnounce(): Promise<void> {
   &__item { padding: _tokens.$sp-4; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; > div:first-child { @include _mixins.flex-center; justify-content: flex-start; gap: _tokens.$sp-2; } p { margin: _tokens.$sp-2 0; color: _tokens.$text-secondary; font-size: 12px; line-height: 1.7; } }
   &__meta { @include _mixins.flex-between; font-size: 11px; color: _tokens.$text-muted; button { color: _tokens.$brand-purple; } }
   &__moment-head { @include _mixins.flex-center; justify-content: flex-start !important; gap: _tokens.$sp-2; strong { font-size: 12px; } span { color: _tokens.$text-muted; font-size: 10px; } }
+  &__moment-images { display: flex; flex-wrap: wrap; gap: _tokens.$sp-2; margin: _tokens.$sp-2 0; img { width: 64px; height: 64px; object-fit: cover; border-radius: _tokens.$radius-sm; border: 1px solid _tokens.$border-color; } }
   &__note { margin-top: _tokens.$sp-4; color: _tokens.$text-muted; font-size: 11px; }
 }
 </style>

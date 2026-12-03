@@ -138,6 +138,8 @@ const rows = computed<Record<string, unknown>[]>(() => {
       title: member.title,
       leaveCount: warning?.leaveCount ?? 0,
       leaveTotal: warning?.totalSessions ?? 0,
+      weeklyLeaveCount: warning?.weeklyLeaveCount ?? 0,
+      weeklyThreshold: warning?.weeklyThreshold ?? 1,
       leaveLevel: warning?.level ?? 'normal',
       leaveThreshold: warning?.threshold ?? 0,
       leaveRuleName: warning?.ruleName ?? '',
@@ -332,8 +334,10 @@ async function onConfirmImport(): Promise<void> {
           </template>
           <template v-else-if="column.dataIndex === 'attendance'">
             <a-tooltip
-              v-if="record.leaveLevel !== 'normal'"
-              :title="`本月缺勤 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），已自动扣分 ${record.leaveThreshold} 次；次数过多可能被家族清退`"
+              v-if="record.leaveCount > 0"
+              :title="record.leaveLevel === 'normal'
+                ? `本月缺勤 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），单周最多 ${record.weeklyLeaveCount} 次（上限 ${record.weeklyThreshold}），再缺勤 ${Math.max(0, record.leaveThreshold - record.leaveCount)} 次达到自动扣分线 ${record.leaveThreshold} 次`
+                : `本月缺勤 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），单周最多 ${record.weeklyLeaveCount} 次（上限 ${record.weeklyThreshold}），已达扣分线 ${record.leaveThreshold} 次；次数过多可能被家族清退`"
             >
               <span class="members__attendance" :class="`is-${record.leaveLevel}`">
                 <i class="members__attendance-dot" />
@@ -512,6 +516,7 @@ async function onConfirmImport(): Promise<void> {
     display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
     font-size: 11px; font-weight: 600; white-space: nowrap; cursor: help;
     &-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    &.is-normal { background: rgba(_tokens.$text-secondary, .1); color: _tokens.$text-secondary; }
     &.is-warning { background: rgba(_tokens.$brand-yellow, .16); color: #8a6d00; }
     &.is-danger { background: rgba(_tokens.$color-danger, .12); color: _tokens.$color-danger; }
   }

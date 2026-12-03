@@ -36,8 +36,21 @@ export function moderateMomentApi(id: string, approved: boolean): Promise<boolea
   })
 }
 
-export function publishMomentApi(text: string): Promise<Moment> {
-  return request<Moment>({ url: '/me/moments', method: 'POST', data: { text } })
+/** 上传动态配图，返回可访问 URL；发布时随 images 一起提交 */
+export function uploadMomentImage(file: File): Promise<{ url: string }> {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ url: string }>({
+    url: '/me/moments/images',
+    method: 'POST',
+    data: form,
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+/** 发布动态：纯文本 / 纯图片 / 文本+图片 */
+export function publishMomentApi(text: string, images: string[] = []): Promise<Moment> {
+  return request<Moment>({ url: '/me/moments', method: 'POST', data: { text, images } })
 }
 
 export function likeMomentApi(id: string): Promise<number> {

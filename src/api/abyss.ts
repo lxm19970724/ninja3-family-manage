@@ -11,6 +11,11 @@ export function getReportsApi(): Promise<AbyssReport[]> {
   return request<AbyssReport[]>({ url: '/abyss/reports', method: 'GET' })
 }
 
+/** 成员端：本人各期深渊战报（每期仅含本人一行，无需 records 权限） */
+export function getMyAbyssReports(): Promise<AbyssReport[]> {
+  return request<AbyssReport[]>({ url: '/me/abyss-reports', method: 'GET' })
+}
+
 /** ===== 深渊排班（队伍 / 成员 / 队长） ===== */
 export interface TeamMemberBrief {
   id: string

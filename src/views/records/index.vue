@@ -15,7 +15,7 @@ import { getReportsApi } from '@/api/abyss'
 import { parseAbyssExcel, type ParsedAbyssExcel } from '@/api/excelAbyss'
 import { latestFridayBefore } from '@/utils/abyssDate'
 import { formatDamage } from '@/utils/formatNumber'
-import type { AbyssReport } from '@/types'
+import { DEFAULT_THRESHOLDS, type AbyssReport } from '@/types'
 
 const demo = useDemo()
 const session = useSession()
@@ -93,17 +93,18 @@ const currentReport = computed<AbyssReport>(() => {
 watch(currentReport, (report) => { week.value = report.week })
 const reportTimeLabel = computed(() => fridayOf(currentReport.value))
 
-/** 战报达标口径：挑战=0→未参与；>15 且伤害<5000w→未达标；3≤次数<15→混三；其余→达标 */
-const DAMAGE_THRESHOLD = 50_000_000
+/** 战报达标口径：取自家族设置阈值，挑战=0→未参与；超过混三上限且伤害不足→未达标 */
+const thresholds = computed(() => demo.tenant.thresholds ?? DEFAULT_THRESHOLDS)
 type ReportState = 'absent' | 'unregistered' | 'unqualified' | 'mixed3' | 'qualified'
 function stateOf(row: { absent?: boolean; unregistered?: boolean; challenges?: number; damage?: number; qualified?: boolean }): ReportState {
   if (row.absent === true) return 'absent'
   if (row.unregistered === true) return 'unregistered'
   const challenges = row.challenges ?? 0
   const damage = row.damage ?? 0
+  const t = thresholds.value
   if (challenges === 0) return 'absent'
-  if (challenges > 15 && damage < DAMAGE_THRESHOLD) return 'unqualified'
-  if (challenges >= 3 && challenges < 15) return 'mixed3'
+  if (challenges > t.lowChallenge && damage < t.damageFloor) return 'unqualified'
+  if (challenges >= t.mixed3MinChallenges && challenges < t.lowChallenge) return 'mixed3'
   return 'qualified'
 }
 const STATE_META: Record<ReportState, { label: string; tone: 'purple' | 'coral' | 'yellow' | 'green' | 'gray' | 'blue' }> = {
@@ -222,8 +223,8 @@ async function onConfirmAbyssImport(): Promise<void> {
 
     <section class="records__kpis">
       <KpiCard label="达标" :value="qualified" tone="success" />
-      <KpiCard label="混三（3–15 次）" :value="mixed3" tone="yellow" />
-      <KpiCard label="未达标（>15 次且伤害<5000w）" :value="unqualified" tone="coral" />
+      <KpiCard :label="`混三（${thresholds.mixed3MinChallenges}–${thresholds.lowChallenge} 次）`" :value="mixed3" tone="yellow" />
+      <KpiCard :label="`未达标（>${thresholds.lowChallenge} 次且伤害<${(thresholds.damageFloor / 10000).toLocaleString('zh-CN')}w）`" :value="unqualified" tone="coral" />
       <KpiCard label="未参与" :value="absent" tone="coral" />
     </section>
 

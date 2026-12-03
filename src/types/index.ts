@@ -317,6 +317,52 @@ export interface TenantPermissions {
   distributedAccounts: string[]
 }
 
+/** 家族统一阈值：出勤请假 / 战报统计 / 成员队伍 / 积分奖励 */
+export interface FamilyThresholds {
+  /** 每周最多请假次数，超过即预警；0 = 不允许请假 */
+  weeklyLeaveLimit: number
+  /** 月度请假自动扣分线 */
+  monthlyLeaveLimit: number
+  /** 混三挑战次数上限，低于该值计为请假；0 = 不启用 */
+  lowChallenge: number
+  /** 混三挑战次数下限，低于该值视为未参与 */
+  mixed3MinChallenges: number
+  /** danger 预警追加次数（扣分线 + 该值） */
+  dangerExtraLeaves: number
+  /** 最低伤害：战报达标判定线 */
+  damageFloor: number
+  /** 每队人数上限（含队长） */
+  teamSizeLimit: number
+  /** 家族成员上限（仍受套餐席位限制） */
+  memberLimit: number
+  /** 副族长名额，0 = 不限 */
+  viceLimit: number
+  /** 长老名额，0 = 不限 */
+  elderLimit: number
+  /** 请假达标扣除分值 */
+  missedPenalty: number
+  /** 全勤加分要求本月达标次数 */
+  qualifiedTimes: number
+  /** 全勤达标奖励分 */
+  qualifiedBonus: number
+}
+
+export const DEFAULT_THRESHOLDS: FamilyThresholds = {
+  weeklyLeaveLimit: 1,
+  monthlyLeaveLimit: 2,
+  lowChallenge: 15,
+  mixed3MinChallenges: 3,
+  dangerExtraLeaves: 2,
+  damageFloor: 50_000_000,
+  teamSizeLimit: 10,
+  memberLimit: 100,
+  viceLimit: 2,
+  elderLimit: 4,
+  missedPenalty: 20,
+  qualifiedTimes: 4,
+  qualifiedBonus: 15,
+}
+
 export interface Tenant {
   id: string
   name: string
@@ -339,6 +385,8 @@ export interface Tenant {
   admin: AdminAccount
   /** 家族自定义权限：积分/兑换按角色开放 + 分发账号拦截 */
   permissions: TenantPermissions
+  /** 家族统一阈值配置 */
+  thresholds: FamilyThresholds
   teams: Team[]
   members: Member[]
   abyssReport: AbyssReport

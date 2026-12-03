@@ -22,9 +22,9 @@ export const ACCESS: Record<Role, PageId[]> = {
   dev: ['dev-overview', 'dev-tenants', 'dev-new', 'dev-billing', 'dev-accounts', 'dev-log', 'dev-settings'],
   // 租户管理员：家族管理（成员建档 + 家族身份任命）
   admin: ['leader-appoint'],
-  leader: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'my-profile', 'mobile'],
-  vice: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'my-profile', 'mobile'],
-  elder: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'my-profile', 'mobile'],
+  leader: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'my-moments', 'my-profile', 'mobile'],
+  vice: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'subscription', 'settings', 'audit', 'my-moments', 'my-profile', 'mobile'],
+  elder: ['dashboard', 'members', 'changes', 'abyss', 'records', 'points', 'rules', 'rewards', 'redemptions', 'approvals', 'content', 'my-moments', 'my-profile', 'mobile'],
   member: ['my-overview', 'my-records', 'my-points', 'my-shop', 'my-requests', 'my-notices', 'my-moments', 'my-profile', 'my-team', 'mobile'],
 }
 

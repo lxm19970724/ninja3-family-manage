@@ -18,6 +18,7 @@ import type {
   AbyssReport,
   Team,
 } from '@/types'
+import { DEFAULT_THRESHOLDS } from '@/types'
 import type { BackendTenant, BackendTenantConfig } from './tenant'
 import { displayName, splitNameUid } from '@/utils/displayName'
 
@@ -271,6 +272,7 @@ export function adaptTenant(raw: BackendTenant, config: BackendTenantConfig | nu
       pointRoles: (config?.pointRoles ?? []) as Tenant['permissions']['pointRoles'],
       distributedAccounts: config?.distributedAccounts ?? [],
     },
+    thresholds: { ...DEFAULT_THRESHOLDS, ...(config?.thresholds ?? {}) },
     teams,
     // 以下集合由 loader 在构造 state 时填入，这里给默认值
     members,

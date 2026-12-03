@@ -4,7 +4,7 @@
  * - 家族成员：本期战绩横幅 + 近 6 期伤害趋势 + 战绩速览 + 本人挑战历史（分页）
  * - 家族管理：同一视觉骨架下展示本期汇总 + 名次周边趋势 + 完整战报（前三名皇冠徽章）
  */
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import RankBadge from '@/components/RankBadge.vue'
@@ -13,7 +13,10 @@ import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
 import { useDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
 import { formatDamage } from '@/utils/formatNumber'
-import { fridaySeries, latestFridayBefore } from '@/utils/abyssDate'
+import { latestFridayBefore } from '@/utils/abyssDate'
+import { getMyAbyssReports } from '@/api/abyss'
+import { adaptAbyssReport } from '@/api/adapters'
+import type { AbyssReport } from '@/types'
 
 const demo = useDemo()
 const session = useSession()
@@ -36,9 +39,6 @@ const reportStats = computed(() => {
   }
 })
 
-/** 最新一期对应周五（上传时间之前最近周五），再向前推每周五作为横坐标 */
-const fridays = computed(() => fridaySeries(latestFridayBefore(demo.abyssReport.uploadedAt), 6))
-
 interface HistoryRow {
   key: string
   date: string
@@ -49,58 +49,69 @@ interface HistoryRow {
   challenges: number
   state: string
   current: boolean
+  uploadedAt: string
   color?: string
 }
 
+/** 成员端真实历史战报：每期仅含本人一行，由后端按登录账号过滤后返回 */
+const reports = ref<AbyssReport[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
+
+async function loadHistory(): Promise<void> {
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    reports.value = (await getMyAbyssReports())
+      .map((raw) => adaptAbyssReport(raw as unknown as Record<string, unknown>))
+  } catch {
+    historyError.value = '历史战报加载失败，请稍后重试'
+    reports.value = []
+  } finally {
+    historyLoading.value = false
+  }
+}
+onMounted(() => { if (!isManager.value) void loadHistory() })
+
+function reportFriday(report: AbyssReport): string {
+  return latestFridayBefore(report.date || report.uploadedAt)
+}
+
 /**
- * 本人深渊挑战历史：最新周五对齐战报真值，其余按 UID 确定性派生（演示数据，无历史真值）。
+ * 本人深渊挑战历史：直接来自后端真实战报，取最近 6 期，按周五从旧到新排列。
  * 趋势图与底部表格共用此数据源，保证横坐标与历史记录一一对应。
  */
 const history = computed<HistoryRow[]>(() => {
-  const seed = Number(String(myUid.value).replace(/\D/g, '').slice(-4)) || 1
-  const factors = [0.72, 0.83, 0.68, 0.91, 0.86, 1]
-  const base = fridays.value.length - 1
-  const rows: HistoryRow[] = fridays.value.map((date, index) => {
-    const current = index === base
-    const wobble = 0.96 + (((seed * (index + 3)) % 11) / 100)
-    if (current) {
-      const row = myRow.value
-      return {
-        key: date,
-        date,
-        shortDate: date.slice(5),
-        rank: row?.rank ?? 0,
-        damage: row?.damage ?? 0,
-        damageText: formatDamage(row?.damage ?? 0),
-        challenges: row?.challenges ?? 0,
-        state: row?.absent ? '未参与' : row?.qualified ? '达标' : '未达标',
-        current: true,
-      }
-    }
-    const damage = Math.round((myRow.value?.damage ?? 0) * factors[index] * wobble)
-    const qualified = damage >= (myRow.value?.damage ?? 0) * 0.9
+  const picked = [...reports.value]
+    .sort((a, b) => reportFriday(b).localeCompare(reportFriday(a))
+      || (b.uploadedAt || '').localeCompare(a.uploadedAt || ''))
+    .slice(0, 6)
+    .reverse()
+  const rows: HistoryRow[] = picked.map((report) => {
+    const row = report.rows[0]
+    const date = reportFriday(report)
     return {
-      key: date,
+      key: report.id || `${date}-${report.uploadedAt}`,
       date,
       shortDate: date.slice(5),
-      rank: Math.max(1, Math.round((myRow.value?.rank ?? 1) * (1 + (1 - factors[index]) * 2))),
-      damage,
-      damageText: formatDamage(damage),
-      challenges: Math.max(1, Math.round((myRow.value?.challenges ?? 1) * factors[index])),
-      state: qualified ? '达标' : '未达标',
-      current: false,
+      rank: row?.rank ?? 0,
+      damage: row?.damage ?? 0,
+      damageText: formatDamage(row?.damage ?? 0),
+      challenges: row?.challenges ?? 0,
+      state: row?.absent ? '未参与' : row?.qualified ? '达标' : '未达标',
+      current: !!row,
+      uploadedAt: (report.uploadedAt || '').slice(0, 10),
     }
   })
-
   const damages = rows.map((row) => row.damage)
   const max = Math.max(...damages)
   const min = Math.min(...damages)
-  const distinct = max !== min
-  rows.forEach((row) => {
-    if (!distinct) return
-    if (row.damage === max) row.color = '#12B76A'   // 最高：绿
-    else if (row.damage === min) row.color = '#F04438' // 最低：红
-  })
+  if (max !== min) {
+    rows.forEach((row) => {
+      if (row.damage === max) row.color = '#12B76A'   // 最高：绿
+      else if (row.damage === min) row.color = '#F04438' // 最低：红
+    })
+  }
   return rows
 })
 
@@ -164,7 +175,7 @@ const historyColumns: DataTableColumn[] = [
   { title: '伤害', dataIndex: 'damageText', width: 150, align: 'right' },
   { title: '挑战次数', dataIndex: 'challenges', width: 110, align: 'center' },
   { title: '结算状态', dataIndex: 'state', width: 130 },
-  { title: '数据', dataIndex: 'current', width: 110, align: 'center' },
+  { title: '上传日期', dataIndex: 'uploadedAt', width: 110, align: 'center' },
 ]
 
 /** 家族管理视角：以本人名次为中心的邻近 7 名伤害切片（完整数值，不缩写） */
@@ -260,7 +271,7 @@ const rows = computed<Record<string, unknown>[]>(() => demo.abyssReport.rows.map
         <header class="my-records__card-head">
           <div>
             <h3>{{ isManager ? '名次周边伤害趋势' : '本人近几期伤害变化' }}</h3>
-            <p>{{ isManager ? '以本人名次为中心的前后 7 名完整数值' : '每周五更新 · 最新一期为战报真值' }}</p>
+            <p>{{ isManager ? '以本人名次为中心的前后 7 名完整数值' : '每周五更新 · 取自真实战报' }}</p>
           </div>
           <div v-if="!isManager" class="my-records__legend">
             <span><i class="is-max" />最高</span>
@@ -328,12 +339,14 @@ const rows = computed<Record<string, unknown>[]>(() => demo.abyssReport.rows.map
       <header class="my-records__card-head">
         <div>
           <h3>{{ isManager ? '完整战报' : '我的深渊挑战历史' }}</h3>
-          <p>{{ isManager ? '本期共 ' + demo.abyssReport.rows.length + ' 行记录' : '最高 / 最低伤害以颜色标注，最新一期为战报真值' }}</p>
+          <p>{{ isManager ? '本期共 ' + demo.abyssReport.rows.length + ' 行记录' : historyError || '最高 / 最低伤害以颜色标注，数据来自真实战报' }}</p>
         </div>
         <span class="my-records__count">{{ isManager ? demo.abyssReport.rows.length : history.length }} 条</span>
       </header>
 
-      <DataTable v-if="!isManager"
+      <div v-if="!isManager && historyLoading" class="my-records__empty">正在加载历史战报…</div>
+      <div v-else-if="!isManager && !historyError && history.length === 0" class="my-records__empty">暂无历史战报，上传战报后这里会显示你的挑战记录。</div>
+      <DataTable v-else-if="!isManager"
         :columns="historyColumns"
         :rows="historyRows"
         row-key="key"
@@ -357,10 +370,8 @@ const rows = computed<Record<string, unknown>[]>(() => demo.abyssReport.rows.map
             <StatusTag :value="String(record.state)" :label="String(record.state)"
               :tone="record.state === '达标' ? 'green' : record.state === '未参与' ? 'gray' : 'coral'" />
           </template>
-          <template v-else-if="column.dataIndex === 'current'">
-            <span class="my-records__source" :class="record.current ? 'is-real' : 'is-demo'">
-              {{ record.current ? '战报真值' : '演示派生' }}
-            </span>
+          <template v-else-if="column.dataIndex === 'uploadedAt'">
+            <span class="my-records__source is-real">{{ text || '—' }}</span>
           </template>
           <template v-else>{{ text }}</template>
         </template>
@@ -641,6 +652,16 @@ const rows = computed<Record<string, unknown>[]>(() => demo.abyssReport.rows.map
     color: _tokens.$brand-purple;
     font-family: _tokens.$font-number;
     font-size: 11px;
+  }
+
+  &__empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    min-height: 160px;
+    color: _tokens.$text-muted;
+    font-size: 12px;
   }
 
   &__date {

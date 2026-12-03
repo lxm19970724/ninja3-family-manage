@@ -160,8 +160,8 @@ function describeRule(rule: PointRule): string {
       : a?.mode === 'FORMULA' ? `公式 ${a.formula}` : `${a?.points ?? 0} 分`
     return [conds && `当 ${conds}`, act && `则 ${act}`].filter(Boolean).join('，') || '未配置条件与动作'
   }
-  if (o?.trigger === 'monthEnd') return `伤害 ≥ ${formatDamage(o.damageFloor ?? 0)} · 本月达 ${o.qualifiedTimes ?? 4} 次 → ${o.bonus ?? 0} 分`
-  if (o?.trigger === 'monthEndAbsent') return `本月请假 ≥ ${o.missedTimes ?? 2} 次 → -${Math.abs(o.missedPenalty ?? 0)} 分`
+  if (o?.trigger === 'monthEnd') return `伤害 ≥ ${formatDamage(o.damageFloor ?? demo.tenant.thresholds.damageFloor)} · 本月达 ${o.qualifiedTimes ?? demo.tenant.thresholds.qualifiedTimes} 次 → ${o.bonus ?? demo.tenant.thresholds.qualifiedBonus} 分`
+  if (o?.trigger === 'monthEndAbsent') return `本月请假 ≥ ${o.missedTimes ?? demo.tenant.thresholds.monthlyLeaveLimit} 次 → -${Math.abs(o.missedPenalty ?? demo.tenant.thresholds.missedPenalty)} 分`
   if (rule.threshold) return `伤害 ${o?.damageBelow ? '<' : '≥'} ${formatDamage(rule.threshold)} → ${rule.points} 分`
   if (rule.tiers?.length) return rule.tiers.map((t) => `${t.from}-${t.to}名→${t.points}分`).join(' / ')
   return `固定 ${rule.points} 分`
