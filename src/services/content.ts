@@ -71,8 +71,8 @@ export async function likeMoment(id: string): Promise<boolean> {
   }
 }
 
-/** 成员评论动态 */
-export async function commentMoment(id: string, _name: string, text: string): Promise<boolean> {
+/** 成员评论动态（后端从登录态取昵称，无需前端传） */
+export async function commentMoment(id: string, text: string): Promise<boolean> {
   if (!can('my-moments', useSession())) return false
   const trimmed = text.trim()
   if (!trimmed) return false
@@ -85,13 +85,13 @@ export async function commentMoment(id: string, _name: string, text: string): Pr
   }
 }
 
-/** 成员发布动态 */
-export async function publishMoment(_memberId: string, text: string): Promise<boolean> {
+/** 成员发布动态：支持纯文本、纯图片、文本+图片（后端从登录态取成员身份，无需前端传） */
+export async function publishMoment(text: string, images: string[] = []): Promise<boolean> {
   if (!can('my-moments', useSession())) return false
   const trimmed = text.trim()
-  if (!trimmed) return false
+  if (!trimmed && images.length === 0) return false
   try {
-    await contentApi.publishMomentApi(trimmed)
+    await contentApi.publishMomentApi(trimmed, images)
     await refreshDemo()
     return true
   } catch {

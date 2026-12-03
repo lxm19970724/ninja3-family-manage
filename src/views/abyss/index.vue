@@ -21,7 +21,7 @@ function avatarOf(memberId: string): string {
 }
 
 /** 每队名额上限固定 10（含队长）；队长置顶展示，下限不限 */
-const TEAM_SIZE_LIMIT = 10
+const teamSizeLimit = computed(() => demo.tenant.thresholds?.teamSizeLimit ?? 10)
 const teams = ref<TeamView[]>([])
 const loading = ref(false)
 
@@ -88,8 +88,8 @@ function renderTransferItem(item: TransferMemberItem) {
 
 /** 受控 change：超 10 人则拦截并回退（selectedIds 不变，组件自动还原） */
 function onTransferChange(keys: string[]) {
-  if (keys.length > TEAM_SIZE_LIMIT) {
-    message.error(`每队最多 ${TEAM_SIZE_LIMIT} 人（含队长）`)
+  if (keys.length > teamSizeLimit.value) {
+    message.error(`每队最多 ${teamSizeLimit.value} 人（含队长）`)
     return
   }
   selectedIds.value = keys
@@ -139,8 +139,8 @@ function onNoticeCancel() {
 
 async function submitTeam() {
   if (!formName.value.trim()) { message.warning('请填写队伍名称'); return }
-  if (selectedIds.value.length > TEAM_SIZE_LIMIT) {
-    message.error(`每队最多 ${TEAM_SIZE_LIMIT} 人（含队长）`)
+  if (selectedIds.value.length > teamSizeLimit.value) {
+    message.error(`每队最多 ${teamSizeLimit.value} 人（含队长）`)
     return
   }
 
@@ -204,7 +204,7 @@ async function changeCaptain(team: TeamView, memberId: string) {
       <article v-for="team in teams" :key="team.id" class="abyss__team">
         <header>
           <h2>{{ team.name }}</h2>
-          <span class="abyss__badge">{{ team.count }}/{{ TEAM_SIZE_LIMIT }} 人</span>
+          <span class="abyss__badge">{{ team.count }}/{{ teamSizeLimit }} 人</span>
         </header>
         <!-- 队长单独醒目展示（深渊作战的指挥核心） -->
         <div class="abyss__captain-row">
@@ -214,7 +214,7 @@ async function changeCaptain(team: TeamView, memberId: string) {
           <span v-if="!team.captain" class="abyss__captain-tip">在编辑中设置</span>
         </div>
         <div class="abyss__members">
-          <div v-for="member in team.members.filter((m) => !m.captain).slice(0, TEAM_SIZE_LIMIT - 1)" :key="member.id" class="abyss__member">
+          <div v-for="member in team.members.filter((m) => !m.captain).slice(0, teamSizeLimit - 1)" :key="member.id" class="abyss__member">
             <AvatarBubble :name="member.name" :avatar="avatarOf(member.id)" :size="24" />
             <span class="abyss__member-name">{{ member.name }}</span>
             <button type="button" class="abyss__mini" @click="changeCaptain(team, member.id)">设队长</button>
@@ -241,13 +241,13 @@ async function changeCaptain(team: TeamView, memberId: string) {
             :data-source="transferData"
             :target-keys="selectedIds"
             :render="renderTransferItem"
-            :titles="['未选成员', `出战成员（${selectedIds.length}/${TEAM_SIZE_LIMIT}）`]"
+            :titles="['未选成员', `出战成员（${selectedIds.length}/${teamSizeLimit}）`]"
             :show-search="true"
             :filter-option="(input: string, item: TransferMemberItem) => (item.title + item.description).toLowerCase().includes(input.toLowerCase())"
             :list-style="{ height: 420, width: 'calc(50% - 32px)' }"
             @change="onTransferChange"
           />
-          <span class="abyss__form-hint">从左侧选择成员移到右侧，每队最多 {{ TEAM_SIZE_LIMIT }} 人。右侧成员点「设队长」指定队长，每队仅一名；已在其他队伍的成员不可重复分配。</span>
+          <span class="abyss__form-hint">从左侧选择成员移到右侧，每队最多 {{ teamSizeLimit }} 人。右侧成员点「设队长」指定队长，每队仅一名；已在其他队伍的成员不可重复分配。</span>
         </div>
       </div>
     </a-modal>

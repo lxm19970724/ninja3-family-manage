@@ -305,7 +305,7 @@ function operatorLabel(row: UnifiedLedgerRow): string {
 }
 
 const TYPE_LABEL: Record<string, string> = {
-  rule: '战报结算', redeem: '兑换扣减', refund: '积分退回', init: '初始积分',
+  rule: '战报结算', auto: '深渊自动加分', redeem: '兑换扣减', refund: '积分退回', init: '初始积分',
   apply: '申请加分', deduct: '减分项扣分', appeal: '申诉返还',
 }
 

@@ -5,7 +5,7 @@
  * 页面继续通过 useDemo() 读取同一 reactive 单例，保持组件零改动。
  */
 import { reactive } from 'vue'
-import type { AbyssReport, FamilyRole, Role, Tenant } from '@/types'
+import { DEFAULT_THRESHOLDS, type AbyssReport, type FamilyRole, type Role, type Tenant } from '@/types'
 import { loadAllData } from '@/api/loader'
 import type { BackendTenantConfig } from '@/api/tenant'
 import type { DemoState } from './state'
@@ -24,6 +24,7 @@ function emptyTenant(): Tenant {
     plan: '标准版', seats: 0, expireAt: '', status: 'active',
     admin: { account: '', name: '', status: 'active', createdAt: '', lastLogin: '', issuer: '' },
     permissions: { pointRoles: ['leader', 'vice', 'elder'], distributedAccounts: [] },
+    thresholds: { ...DEFAULT_THRESHOLDS },
     teams: [], members: [],
     abyssReport: emptyReport(),
     announcements: [], moments: [], items: [], redemptions: [], rules: [], ledger: [], changes: [], imports: [], audit: [],
@@ -97,6 +98,7 @@ export function applyTenantConfig(config: BackendTenantConfig): void {
   }))
   tenant.permissions.pointRoles = (config.pointRoles ?? []) as FamilyRole[]
   tenant.permissions.distributedAccounts = config.distributedAccounts ?? []
+  tenant.thresholds = { ...DEFAULT_THRESHOLDS, ...(config.thresholds ?? {}) }
   state.tenants = [tenant]
 }
 
