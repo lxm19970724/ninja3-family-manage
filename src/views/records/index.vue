@@ -1,7 +1,6 @@
 <script setup lang="ts">
-/** 深渊战报（画板 04/16）：100 行真值、absent 灰显、上传即自动结算 */
+/** 深渊战报（画板 04/16）：100 行真值、absent 灰显、未登记 UID 提示、上传即自动结算 */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { Modal, Upload, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import KpiCard from '@/components/KpiCard.vue'
@@ -11,8 +10,8 @@ import RankBadge from '@/components/RankBadge.vue'
 import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
 import { useDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
-import { importAbyssReport, updateReportLeaveMark } from '@/services/abyss'
-import { getReportsApi, type LeaveMark } from '@/api/abyss'
+import { importAbyssReport } from '@/services/abyss'
+import { getReportsApi } from '@/api/abyss'
 import { parseAbyssExcel, type ParsedAbyssExcel } from '@/api/excelAbyss'
 import { latestFridayBefore } from '@/utils/abyssDate'
 import { formatDamage } from '@/utils/formatNumber'
@@ -20,8 +19,6 @@ import { DEFAULT_THRESHOLDS, type AbyssReport } from '@/types'
 
 const demo = useDemo()
 const session = useSession()
-const route = useRoute()
-const router = useRouter()
 const week = ref(demo.abyssReport.week)
 
 /** 家族管理员（records 权限）可切换历史战报；普通成员仅看最近一期 */
@@ -40,10 +37,8 @@ async function loadReports(): Promise<void> {
   try {
     reportLoading.value = true
     reports.value = await getReportsApi()
-    // 从出勤档案跳转时优先选中指定期次；否则与后端 latest 保持一致
-    const queryReport = String(route.query.report ?? '')
-    selectedReportId.value = reports.value.find((r) => r.id === queryReport)?.id
-      ?? reports.value.find((r) => r.id && r.id === demo.abyssReport.id)?.id
+    // 默认选中与后端 latest 一致的那份，找不到则取列表首项（后端已按归属周五倒序）
+    selectedReportId.value = reports.value.find((r) => r.id && r.id === demo.abyssReport.id)?.id
       ?? reports.value[0]?.id ?? null
   } catch {
     reports.value = []
@@ -98,28 +93,12 @@ const currentReport = computed<AbyssReport>(() => {
 watch(currentReport, (report) => { week.value = report.week })
 const reportTimeLabel = computed(() => fridayOf(currentReport.value))
 
-/** 从出勤档案跳转：按 UID 定位成员行，DataTable 的 focusId 会将其置顶并高亮 */
-const focusUid = ref(String(route.query.uid ?? ''))
-const focusRowId = computed(() => {
-  if (!focusUid.value) return ''
-  const row = currentReport.value.rows.find((r) => r.uid === focusUid.value)
-  return row ? `row-${row.rank}` : ''
-})
-function clearFocus(): void {
-  focusUid.value = ''
-  void router.replace({ name: 'Records', query: {} })
-}
-watch(() => route.query.report, (value) => {
-  const id = String(value ?? '')
-  if (id && reports.value.some((r) => r.id === id)) selectedReportId.value = id
-})
-watch(() => route.query.uid, (value) => { focusUid.value = String(value ?? '') })
-
 /** 战报达标口径：取自家族设置阈值，挑战=0→未参与；超过混三上限且伤害不足→未达标 */
 const thresholds = computed(() => demo.tenant.thresholds ?? DEFAULT_THRESHOLDS)
-type ReportState = 'absent' | 'unqualified' | 'mixed3' | 'qualified'
-function stateOf(row: { absent?: boolean; challenges?: number; damage?: number; qualified?: boolean }): ReportState {
+type ReportState = 'absent' | 'unregistered' | 'unqualified' | 'mixed3' | 'qualified'
+function stateOf(row: { absent?: boolean; unregistered?: boolean; challenges?: number; damage?: number; qualified?: boolean }): ReportState {
   if (row.absent === true) return 'absent'
+  if (row.unregistered === true) return 'unregistered'
   const challenges = row.challenges ?? 0
   const damage = row.damage ?? 0
   const t = thresholds.value
@@ -130,11 +109,13 @@ function stateOf(row: { absent?: boolean; challenges?: number; damage?: number; 
 }
 const STATE_META: Record<ReportState, { label: string; tone: 'purple' | 'coral' | 'yellow' | 'green' | 'gray' | 'blue' }> = {
   absent: { label: '未参与', tone: 'gray' },
+  unregistered: { label: '未登记', tone: 'coral' },
   unqualified: { label: '未达标', tone: 'coral' },
   mixed3: { label: '混三', tone: 'yellow' },
   qualified: { label: '达标', tone: 'green' },
 }
 const absent = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'absent').length)
+const unregistered = computed(() => currentReport.value.rows.filter((row) => row.unregistered === true).length)
 const qualified = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'qualified').length)
 const mixed3 = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'mixed3').length)
 const unqualified = computed(() => currentReport.value.rows.filter((row) => stateOf(row) === 'unqualified').length)
@@ -144,9 +125,8 @@ const importing = ref(false)
 const parsed = ref<ParsedAbyssExcel | null>(null)
 const importError = ref('')
 
-/** 结算状态筛选：全部 / 达标 / 混三 / 未达标 / 未参与 */
+/** 结算状态筛选（截图「可筛选」）：全部 / 达标 / 混三 / 未达标 / 未参与 / 未登记 */
 const stateFilter = ref<ReportState | 'all'>('all')
-const markingUid = ref('')
 const STATE_OPTIONS: { value: ReportState | 'all'; label: string }[] = [
   { value: 'all', label: '全部结算状态' },
   ...(Object.keys(STATE_META) as ReportState[]).map((key) => ({ value: key, label: STATE_META[key].label })),
@@ -159,15 +139,6 @@ const columns: DataTableColumn[] = [
   { title: '伤害', dataIndex: 'damage', width: 130 },
   { title: '挑战次数', dataIndex: 'challenges', width: 90 },
   { title: '结算状态', dataIndex: 'state', width: 110 },
-  { title: '出勤标记', dataIndex: 'leaveMark', width: 110 },
-]
-
-/** 出勤标记只对未参与 / 混三 / 未达标三类异常成员开放 */
-const MARKABLE_STATES: ReportState[] = ['absent', 'mixed3', 'unqualified']
-const LEAVE_MARK_OPTIONS = [
-  { value: '', label: '未标记' },
-  { value: 'leave', label: '请假' },
-  { value: 'unexcused', label: '未请假' },
 ]
 
 /** 头像按 UID 从成员档案取，个人中心改完后与全站同步 */
@@ -187,32 +158,7 @@ const rows = computed<Record<string, unknown>[]>(() => currentReport.value.rows
     challenges: row.challenges,
     state: stateOf(row),
     absent: stateOf(row) === 'absent',
-    leaveMark: row.leaveMark ?? null,
-    markable: canManage.value && MARKABLE_STATES.includes(stateOf(row)),
-    marking: markingUid.value === row.uid,
   })))
-
-/** 出勤标记写入当前战报行；失败时 Select 由 :value 自动回退到原值 */
-async function onLeaveMarkChange(uid: string, value: string): Promise<void> {
-  const report = currentReport.value
-  if (!report?.id) { message.warning('请先选择战报'); return }
-  const mark: LeaveMark = value === '' ? null : value as Exclude<LeaveMark, null>
-  markingUid.value = uid
-  try {
-    const result = await updateReportLeaveMark(report.id, uid, mark)
-    message[result.ok ? 'success' : 'error'](result.message)
-    if (result.ok) {
-      // 同步到本地两份战报缓存，切换周次后标记仍然显示
-      for (const target of [report, ...reports.value]) {
-        if (target.id !== report.id) continue
-        const row = target.rows.find((r) => r.uid === uid)
-        if (row) row.leaveMark = mark ?? undefined
-      }
-    }
-  } finally {
-    markingUid.value = ''
-  }
-}
 
 function openImport(): void {
   parsed.value = null
@@ -282,24 +228,17 @@ async function onConfirmAbyssImport(): Promise<void> {
       <KpiCard label="未参与" :value="absent" tone="coral" />
     </section>
 
-    <div v-if="focusUid" class="records__focus-tip">
-      已从出勤档案定位到该成员的缺勤期次，目标行已置顶高亮（UID {{ focusUid }}）。
-      <button type="button" @click="clearFocus">清除定位</button>
+    <div v-if="unregistered" class="records__alert">
+      第 65 名「鱼忆七秒梦」UID <strong>702084278</strong> 不在成员表：导入时会自动补建账号（密码为 UID）。
     </div>
 
     <section ref="panelRef" class="records__panel">
-      <DataTable
-        :columns="columns"
-        :rows="rows"
-        :focus-id="focusRowId"
-        search-placeholder="搜索昵称 / UID"
-        :page-size="pageSize"
-      >
+      <DataTable :columns="columns" :rows="rows" search-placeholder="搜索昵称 / UID" :page-size="pageSize">
         <template #toolbar>
           <a-select v-model:value="stateFilter" class="records__state-filter" :options="STATE_OPTIONS" />
         </template>
         <template #cell="{ column, record, text }">
-          <span :class="{ 'is-absent': record.absent === true && column.dataIndex !== 'leaveMark', 'is-missing': record.uid === '702084278' }">
+          <span :class="{ 'is-absent': record.absent === true, 'is-missing': record.uid === '702084278' }">
             <template v-if="column.dataIndex === 'rank'"><RankBadge :rank="Number(record.rank)" :size="32" /></template>
             <template v-else-if="column.dataIndex === 'name'">
               <span class="records__name">
@@ -313,18 +252,6 @@ async function onConfirmAbyssImport(): Promise<void> {
                 :label="STATE_META[record.state as ReportState]?.label ?? String(record.state)"
                 :tone="STATE_META[record.state as ReportState]?.tone ?? 'gray'"
               />
-            </template>
-            <template v-else-if="column.dataIndex === 'leaveMark'">
-              <a-select
-                v-if="record.markable"
-                class="records__mark"
-                size="small"
-                :value="record.leaveMark ?? ''"
-                :options="LEAVE_MARK_OPTIONS"
-                :loading="record.marking === true"
-                @change="onLeaveMarkChange(String(record.uid), String($event))"
-              />
-              <span v-else class="records__muted">—</span>
             </template>
             <template v-else>{{ text }}</template>
           </span>
@@ -382,17 +309,12 @@ async function onConfirmAbyssImport(): Promise<void> {
   }
   &__history { min-width: 150px; }
   &__state-filter { width: 170px; }
-  &__mark { width: 92px; }
-  &__muted { color: _tokens.$text-muted; }
   &__name { display: inline-flex; align-items: center; gap: #{_tokens.$sp-2}; vertical-align: middle; }
-  &__focus-tip {
+  &__alert {
     flex-shrink: 0;
-    display: flex; align-items: center; gap: _tokens.$sp-3;
-    padding: _tokens.$sp-2 _tokens.$sp-4; border-left: 3px solid _tokens.$brand-purple;
-    border-radius: _tokens.$radius-md; background: rgba(_tokens.$brand-purple, .08);
-    color: _tokens.$text-secondary; font-size: 12px;
-    button { margin-left: auto; padding: 2px 8px; border: none; border-radius: _tokens.$radius-sm;
-      background: transparent; color: _tokens.$brand-purple; font-size: 11px; cursor: pointer; }
+    padding: _tokens.$sp-3 _tokens.$sp-4; border-left: 3px solid _tokens.$brand-coral;
+    border-radius: _tokens.$radius-md; background: rgba(_tokens.$brand-coral, .08);
+    color: _tokens.$text-secondary; font-size: 12px; strong { color: _tokens.$brand-coral; }
   }
   // 列表区占满剩余视口：固定高度不随分页跳动，页面与表格都不出滚动条
   &__panel {
