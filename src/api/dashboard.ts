@@ -4,7 +4,6 @@ import { request } from './http'
 export interface FamilyDashboard {
   memberCount: number
   qualified: number
-  unregistered: number
   absent: number
   pendingRedeem: number
   draftAnnouncement: number

@@ -32,6 +32,10 @@ export interface AttendanceWarning {
   uid: string
   name: string
   leaveCount: number
+  /** 其中：已标记请假 / 未请假 / 未标记的缺勤次数（三者之和 = leaveCount） */
+  approvedLeaveCount: number
+  unexcusedLeaveCount: number
+  unmarkedLeaveCount: number
   totalSessions: number
   /** 单周最多请假次数（月内各周最大值） */
   weeklyLeaveCount: number
@@ -43,6 +47,46 @@ export interface AttendanceWarning {
 }
 export function getAttendanceWarnings(): Promise<AttendanceWarning[]> {
   return request<AttendanceWarning[]>({ url: '/members/attendance-warnings', method: 'GET' })
+}
+
+/** 累计出勤档案：跨月只读统计，不参与扣分 / 预警等级 */
+export interface AttendanceHistory {
+  memberId: string
+  uid: string
+  name: string
+  /** 系统内最早战报归属周五，作为统计起点 */
+  since: string | null
+  summary: {
+    absences: number
+    approvedLeave: number
+    unexcusedLeave: number
+    unmarkedLeave: number
+    /** 系统内战报总期数（按归属周五去重） */
+    totalSessions: number
+  }
+  /** 按月份倒序 */
+  byMonth: Array<{
+    month: string
+    absences: number
+    totalSessions: number
+    approvedLeave: number
+    unexcusedLeave: number
+    unmarkedLeave: number
+  }>
+  /** 按战报日期倒序 */
+  records: Array<{
+    reportId: string
+    friday: string
+    /** 未参与 / 混三 / 未达标 / 手动标记 */
+    reason: string
+    /** leave / unexcused / none */
+    mark: 'leave' | 'unexcused' | 'none'
+    challenges: number
+    damage: number
+  }>
+}
+export function getAttendanceHistory(memberId: string): Promise<AttendanceHistory> {
+  return request<AttendanceHistory>({ url: `/members/${encodeURIComponent(memberId)}/attendance-history`, method: 'GET' })
 }
 
 /** 当前登录成员完整档案（替代前端 find(account)） */

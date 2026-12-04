@@ -99,6 +99,20 @@ export function importReportApi(payload: AbyssImportPayload): Promise<BizResult>
   return request<BizResult>({ url: '/abyss/reports/import', method: 'POST', data: payload })
 }
 
+/** 出勤标记：leave=已请假 / unexcused=未请假 / null=清除（仅管理端 records 权限） */
+export type LeaveMark = 'leave' | 'unexcused' | null
+
+export function setReportLeaveMarkApi(
+  reportId: string,
+  payload: { uid: string; mark: LeaveMark; operator?: string },
+): Promise<AbyssReport> {
+  return request<AbyssReport>({
+    url: `/abyss/reports/${encodeURIComponent(reportId)}/leave-mark`,
+    method: 'PATCH',
+    data: payload,
+  })
+}
+
 export interface SettlePayload {
   week: string
   operator: string

@@ -84,10 +84,12 @@ export interface AbyssReportRow {
   challenges: number
   /** 由桥接计算，不来自 Excel */
   qualified?: boolean
-  unregistered?: boolean
   points?: number
   /** 伤害=0 且 挑战=0 的真实未参与记录（第 93–100 名），UI 灰显保留、不得过滤 */
   absent?: boolean
+  /** 家族管理的出勤报备标记：leave=已请假 / unexcused=未请假；缺省=未标记。
+   *  仅用于出勤预警展示拆分，不改变缺勤次数与预警等级 */
+  leaveMark?: 'leave' | 'unexcused'
 }
 
 export interface AbyssReport {
@@ -434,7 +436,7 @@ export interface MockResult<T> { code: 0 | 1; data: T; message: string }
 /** ===== 关键操作入参 / 出参 ===== */
 export interface SettleInput { week: string; operator: string; createMissing: boolean; reportId?: string }
 export interface SettleIssue {
-  kind: 'unregistered' | 'over-cap' | 'zero-damage' | 'duplicate'
+  kind: 'over-cap' | 'zero-damage' | 'duplicate'
   uid?: string
   message: string
 }

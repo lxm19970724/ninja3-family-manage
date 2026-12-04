@@ -8,6 +8,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import AvatarBubble from '@/components/AvatarBubble.vue'
 import DataTable, { type DataTableColumn } from '@/components/DataTable.vue'
 import AppointModal from '@/components/modal/AppointModal.vue'
+import AttendanceDrawer from '@/components/AttendanceDrawer.vue'
 import { useDemo } from '@/stores/demo'
 import { appointableRoles, ROLE_LABEL, useSession } from '@/stores/session'
 import { appointMember, fetchAttendanceWarnings, fetchRoleLimits, importMembersDiff, transferLeader } from '@/services/members'
@@ -40,6 +41,25 @@ const importError = ref('')
 const importDiff = ref<ImportDiff | null>(null)
 /** 出勤预警：按 UID 统计本月请假（未参与 / 混三）次数 */
 const attendanceWarnings = ref<Map<string, AttendanceWarning>>(new Map())
+/** 出勤档案抽屉：点击预警胶囊打开，默认展示跨月累计视图 */
+const attendanceDrawer = ref<{
+  open: boolean
+  memberId: string
+  name: string
+  uid: string
+  warning: AttendanceWarning | null
+}>({ open: false, memberId: '', name: '', uid: '', warning: null })
+
+function openAttendance(record: Record<string, unknown>): void {
+  const uid = String(record.account ?? '')
+  attendanceDrawer.value = {
+    open: true,
+    memberId: String(record.id ?? ''),
+    name: String(record.name ?? ''),
+    uid,
+    warning: attendanceWarnings.value.get(uid) ?? null,
+  }
+}
 
 /** 战绩表拆分预览：展示「昵称（UID：xxx）」拆分后的独立两列 */
 const abyssPreview = computed(() => abyssRows.value.slice(0, 6))
@@ -137,6 +157,9 @@ const rows = computed<Record<string, unknown>[]>(() => {
       displayTitle: identityOf(member),
       title: member.title,
       leaveCount: warning?.leaveCount ?? 0,
+      approvedLeave: warning?.approvedLeaveCount ?? 0,
+      unexcusedLeave: warning?.unexcusedLeaveCount ?? 0,
+      unmarkedLeave: warning?.unmarkedLeaveCount ?? 0,
       leaveTotal: warning?.totalSessions ?? 0,
       weeklyLeaveCount: warning?.weeklyLeaveCount ?? 0,
       weeklyThreshold: warning?.weeklyThreshold ?? 1,
@@ -150,6 +173,19 @@ const rows = computed<Record<string, unknown>[]>(() => {
     }
   })
 })
+
+/** 出勤预警悬浮说明：缺勤总数 + 请假 / 未请假 / 未标记拆分 + 扣分线 */
+function warningTip(record: Record<string, unknown>): string {
+  const leave = Number(record.leaveCount ?? 0)
+  const total = Number(record.leaveTotal ?? 0)
+  const weekly = Number(record.weeklyLeaveCount ?? 0)
+  const weeklyLimit = Number(record.weeklyThreshold ?? 1)
+  const threshold = Number(record.leaveThreshold ?? 0)
+  const base = `本月缺勤 ${leave}/${total} 次（请假 ${Number(record.approvedLeave ?? 0)} 次 / 未请假 ${Number(record.unexcusedLeave ?? 0)} 次 / 未标记 ${Number(record.unmarkedLeave ?? 0)} 次），单周最多 ${weekly} 次（上限 ${weeklyLimit}）`
+  return record.leaveLevel === 'normal'
+    ? `${base}，再缺勤 ${Math.max(0, threshold - leave)} 次达到自动扣分线 ${threshold} 次`
+    : `${base}，已达扣分线 ${threshold} 次；次数过多可能被家族清退`
+}
 
 /** 页头摘要：按 UID 去重后统计在家族 / 退出人数（与列表口径一致） */
 const memberCounts = computed(() => {
@@ -335,16 +371,14 @@ async function onConfirmImport(): Promise<void> {
           <template v-else-if="column.dataIndex === 'attendance'">
             <a-tooltip
               v-if="record.leaveCount > 0"
-              :title="record.leaveLevel === 'normal'
-                ? `本月缺勤 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），单周最多 ${record.weeklyLeaveCount} 次（上限 ${record.weeklyThreshold}），再缺勤 ${Math.max(0, record.leaveThreshold - record.leaveCount)} 次达到自动扣分线 ${record.leaveThreshold} 次`
-                : `本月缺勤 ${record.leaveCount}/${record.leaveTotal} 次（未参与或挑战不足），单周最多 ${record.weeklyLeaveCount} 次（上限 ${record.weeklyThreshold}），已达扣分线 ${record.leaveThreshold} 次；次数过多可能被家族清退`"
+              :title="`${warningTip(record)}｜点击查看累计出勤档案`"
             >
-              <span class="members__attendance" :class="`is-${record.leaveLevel}`">
+              <button type="button" class="members__attendance" :class="`is-${record.leaveLevel}`" @click="openAttendance(record)">
                 <i class="members__attendance-dot" />
                 缺勤 {{ record.leaveCount }} 次
-              </span>
+              </button>
             </a-tooltip>
-            <span v-else class="members__muted">—</span>
+            <button v-else type="button" class="members__muted members__attendance-empty" title="查看出勤档案" @click="openAttendance(record)">—</button>
           </template>
           <template v-else-if="column.dataIndex === 'status'">
             <StatusTag :value="String(record.status)" :label="STATUS_LABEL[String(record.status)] ?? String(record.status)" />
@@ -454,6 +488,15 @@ async function onConfirmImport(): Promise<void> {
         </template>
       </div>
     </Modal>
+
+    <AttendanceDrawer
+      :open="attendanceDrawer.open"
+      :member-id="attendanceDrawer.memberId"
+      :name="attendanceDrawer.name"
+      :uid="attendanceDrawer.uid"
+      :warning="attendanceDrawer.warning"
+      @update:open="attendanceDrawer.open = $event"
+    />
   </main>
 </template>
 
@@ -513,8 +556,10 @@ async function onConfirmImport(): Promise<void> {
   &__uid-preview-row + &__uid-preview-row { border-top: 1px solid _tokens.$border-color; }
   &__upload-title { margin-bottom: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-secondary; font-weight: 600; }
   &__attendance {
-    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
-    font-size: 11px; font-weight: 600; white-space: nowrap; cursor: help;
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
+    border: none; border-radius: 999px;
+    font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer;
+    &-empty { border: none; background: transparent; cursor: pointer; }
     &-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
     &.is-normal { background: rgba(_tokens.$text-secondary, .1); color: _tokens.$text-secondary; }
     &.is-warning { background: rgba(_tokens.$brand-yellow, .16); color: #8a6d00; }

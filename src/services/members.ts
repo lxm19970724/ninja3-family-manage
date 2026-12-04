@@ -1,7 +1,7 @@
 /** 成员服务：任命、身份设置、导入差异确认（真实后端接口） */
 import {
-  appointMemberApi, getAttendanceWarnings, getRoleLimits, grantTitleApi,
-  importMembersDiffApi, transferLeaderApi, type AttendanceWarning, type RoleLimitItem,
+  appointMemberApi, getAttendanceHistory, getAttendanceWarnings, getRoleLimits, grantTitleApi,
+  importMembersDiffApi, transferLeaderApi, type AttendanceHistory, type AttendanceWarning, type RoleLimitItem,
 } from '@/api/members'
 import { refreshDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
@@ -52,6 +52,15 @@ export async function fetchAttendanceWarnings(): Promise<Map<string, AttendanceW
     return new Map(list.map((item) => [item.uid, item]))
   } catch {
     return new Map()
+  }
+}
+
+/** 累计出勤档案：只读，接口失败返回 null，抽屉内展示降级提示 */
+export async function fetchAttendanceHistory(memberId: string): Promise<AttendanceHistory | null> {
+  try {
+    return await getAttendanceHistory(memberId)
+  } catch {
+    return null
   }
 }
 

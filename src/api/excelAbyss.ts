@@ -28,13 +28,11 @@ const EXACT: Record<string, Field> = {
   输出伤害: 'damage', 本轮伤害: 'damage',
   challenges: 'challenges', 挑战次数: 'challenges', 挑战: 'challenges', 次数: 'challenges', 场次: 'challenges',
   qualified: 'qualified', 达标: 'qualified', 是否达标: 'qualified',
-  unregistered: 'unregistered', 未登记: 'unregistered',
   absent: 'absent', 缺席: 'absent', 未参与: 'absent', 未参加: 'absent',
 }
 
 /** 精确未命中时的关键词兜底（顺序即优先级，越具体越靠前） */
 const FUZZY: { field: Field; keys: string[] }[] = [
-  { field: 'unregistered', keys: ['未登记'] },
   { field: 'absent', keys: ['缺席', '未参与', '未参加'] },
   { field: 'qualified', keys: ['达标'] },
   { field: 'damage', keys: ['伤害', '输出'] },
@@ -181,7 +179,6 @@ export async function parseAbyssExcel(file: File): Promise<ParsedAbyssExcel> {
           damage: num(raw.damage),
           challenges: num(raw.challenges),
           qualified: bool(raw.qualified),
-          unregistered: !uid || bool(raw.unregistered),
           absent,
         } as AbyssReportRow
       })

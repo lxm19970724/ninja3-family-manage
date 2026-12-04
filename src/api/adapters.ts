@@ -134,9 +134,10 @@ export function adaptAbyssReport(raw: Record<string, unknown>): AbyssReport {
         damage: Number(row.damage ?? 0),
         challenges: Number(row.challenges ?? 0),
         qualified: row.qualified as boolean | undefined,
-        unregistered: row.unregistered as boolean | undefined,
         points: row.points as number | undefined,
         absent: row.absent as boolean | undefined,
+        leaveMark: row.leaveMark === 'leave' || row.leaveMark === 'unexcused'
+          ? row.leaveMark : undefined,
       }
     }),
   }

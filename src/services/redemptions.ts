@@ -29,6 +29,21 @@ export async function submitRedemption(input: RedeemInput): Promise<ServiceResul
   }
 }
 
+/**
+ * 按商品名推断图标标识（与小程序端 RewardIcon / 后端 DataSeeder 约定一致）。
+ * 覆盖《忍者必须死3》常见道具；未命中返回 'coin' 兜底，不再写死「新」字。
+ */
+function inferGlyph(name: string): string {
+  const n = name.toLowerCase()
+  if (n.includes('神龙') || n.includes('月卡')) return n.includes('大') ? 'monthcard' : 'dragon'
+  if (n.includes('露月') || n.includes('大月卡')) return 'monthcard'
+  if (n.includes('战令') || n.includes('通行证') || n.includes('契约') && n.includes('忍界')) return 'pass'
+  if (n.includes('帧位') || n.includes('头像框') || n.includes('名片')) return 'frame'
+  if (n.includes('称号')) return 'title'
+  if (n.includes('礼包') || n.includes('宝箱')) return 'gift'
+  return 'coin'
+}
+
 /** 商品保存（新增/编辑） */
 export async function saveItem(item: {
   id?: string; name: string; desc: string; cost: number; stock: number; limit: number
@@ -42,9 +57,9 @@ export async function saveItem(item: {
       stock: item.stock,
       limitCount: item.limit,
       status: 'on',
-      glyph: '新',
-      g1: 'var(--brand-purple)',
-      g2: 'var(--color-info)',
+      glyph: inferGlyph(item.name),
+      g1: '#3A4A72',
+      g2: '#2F3A5E',
     }, item.id)
     await refreshDemo()
     return { ok: true, message: item.id ? '商品已更新' : '商品已上架' }

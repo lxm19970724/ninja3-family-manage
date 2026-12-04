@@ -1,6 +1,9 @@
 /** 深渊结算服务（真实后端接口）：结算幂等与积分发放由后端事务保证 */
-import type { SettleInput, SettleResult } from '@/types'
-import { importReportApi, isWeekSettledApi, settleWeekApi, type AbyssImportPayload } from '@/api/abyss'
+import type { AbyssReport, SettleInput, SettleResult } from '@/types'
+import {
+  importReportApi, isWeekSettledApi, setReportLeaveMarkApi, settleWeekApi,
+  type AbyssImportPayload, type LeaveMark,
+} from '@/api/abyss'
 import { refreshDemo } from '@/stores/demo'
 import { can, useSession } from '@/stores/session'
 
@@ -35,8 +38,25 @@ export async function importAbyssReport(payload: AbyssImportPayload): Promise<{ 
   }
 }
 
+/** 设置战报行出勤标记：请假 / 未请假 / 清除；只影响预警展示拆分，不改积分 */
+export async function updateReportLeaveMark(
+  reportId: string,
+  uid: string,
+  mark: LeaveMark,
+): Promise<{ ok: boolean; message: string; report?: AbyssReport }> {
+  if (!can('records', useSession())) return { ok: false, message: '当前角色无权标记出勤' }
+  try {
+    const report = await setReportLeaveMarkApi(reportId, {
+      uid, mark, operator: useSession().account || '系统',
+    })
+    return { ok: true, message: mark === 'leave' ? '已标记为请假' : mark === 'unexcused' ? '已标记为未请假' : '已清除出勤标记', report }
+  } catch (e) {
+    return { ok: false, message: (e as Error).message || '出勤标记保存失败' }
+  }
+}
+
 /**
- * 战报结算：后端负责补建未登记 UID、积分发放、流水写入与幂等。
+ * 战报结算：后端负责自动开号、积分发放、流水写入与幂等。
  */
 export async function settleWeek(input: SettleInput): Promise<SettleOutcome> {
   if (!can('records', useSession())) {
