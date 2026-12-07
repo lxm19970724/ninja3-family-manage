@@ -22,20 +22,6 @@ export async function publishAnnouncement(title: string, content: string, pinned
   }
 }
 
-/** 重大变更自动公告：后端发布通知类型的公告 */
-export async function autoAnnounce(title: string, content: string): Promise<void> {
-  try {
-    await contentApi.publishAnnouncementApi({
-      title,
-      content,
-      pinned: false,
-      kind: '通知',
-    })
-  } catch {
-    // 自动公告失败不阻断主流程
-  }
-}
-
 export async function togglePinned(id: string, pinned: boolean): Promise<boolean> {
   if (!can('content', useSession())) return false
   try {
@@ -47,7 +33,11 @@ export async function togglePinned(id: string, pinned: boolean): Promise<boolean
   }
 }
 
-/** 动态审核 */
+/**
+ * 动态管理（按后端 moderate 语义）：
+ * - approved=false：隐藏正文并清空配图，成员端只留占位提示；
+ * - approved=true：给动态点赞，不是「恢复审核」，不要用于管理端通过操作。
+ */
 export async function reviewMoment(id: string, approved: boolean): Promise<boolean> {
   if (!can('content', useSession())) return false
   try {

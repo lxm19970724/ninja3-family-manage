@@ -19,8 +19,6 @@ export const CODE = {
   SUBSCRIPTION_EXPIRED: 4021,
   UNAUTHORIZED: 4010,
   FORBIDDEN: 4030,
-  /** 未录入所在地区，业务接口被后端拦截 */
-  REGION_REQUIRED: 4282,
   SERVER_ERROR: 5000,
 } as const
 
@@ -29,7 +27,6 @@ export const API_EVENT = {
   EXPIRED: 'family:subscription-expired',
   UNAUTHORIZED: 'family:unauthorized',
   FORBIDDEN: 'family:forbidden',
-  REGION_REQUIRED: 'family:region-required',
 } as const
 
 /** 业务异常：code 为后端 code，httpStatus 为 HTTP 状态码 */
@@ -107,10 +104,7 @@ http.interceptors.response.use(
 
 /** 统一派发到期/权限事件，401/403 由 session 决定是否跳转 */
 function handleBizError(code: number, message: string, status: number): void {
-  if (code === CODE.REGION_REQUIRED) {
-    // 地区未录入：不清会话、不跳登录，只让全局弹窗强制接管
-    window.dispatchEvent(new CustomEvent(API_EVENT.REGION_REQUIRED, { detail: message }))
-  } else if (code === CODE.SUBSCRIPTION_EXPIRED) {
+  if (code === CODE.SUBSCRIPTION_EXPIRED) {
     window.dispatchEvent(new CustomEvent(API_EVENT.EXPIRED, { detail: message }))
   } else if (code === CODE.UNAUTHORIZED || status === 401) {
     window.dispatchEvent(new CustomEvent(API_EVENT.UNAUTHORIZED))

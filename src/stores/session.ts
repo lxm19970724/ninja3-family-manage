@@ -8,6 +8,7 @@ import type { AppMode, AppSession, FamilyRole, MenuGroup, PageId, Role } from '@
 import { ACCOUNT_ROLE_MAP, TENANT_PLATFORM_ACCOUNT } from '@/constants'
 import { login as apiLogin, fetchMe, logout as apiLogout } from '@/api/auth'
 import type { MeResult } from '@/api/auth'
+import { getMyProfile } from '@/api/members'
 import { API_EVENT } from '@/api/http'
 import { getToken, parseToken, clearToken, hasToken } from '@/api/token'
 import { useDemo, refreshDemo, clearDemo, setDataScopeRole } from './demo'
@@ -129,33 +130,12 @@ const session = reactive<AppSession>({
   avatar: restored?.avatar,
   tenantId: restored?.tenantId ?? 'T001',
   account: restored?.account ?? '',
-  // JWT 不含地区信息：刷新后由 /auth/me 权威覆盖，默认未完成以防绕过
-  regionCompleted: false,
-  distributedAccount: false,
-  regionRequired: false,
+  regionPromptOpen: false,
+  regionPromptDismissed: false,
 })
 
 export function useSession(): AppSession {
   return session
-}
-
-/** 后端权威地区状态 → 会话（登录响应与 /auth/me 都会带这三个字段） */
-export function applyRegionStatus(status: {
-  regionCompleted?: boolean
-  distributedAccount?: boolean
-  regionRequired?: boolean
-}): void {
-  session.regionCompleted = status.regionCompleted === true
-  session.distributedAccount = status.distributedAccount === true
-  // 后端未下发该字段时保持原值，兼容旧后端；一旦明确返回 true 即强制
-  if (typeof status.regionRequired === 'boolean') {
-    session.regionRequired = status.regionRequired
-  }
-}
-
-/** 地区录入是否强制：以后端权威判定为准，防止前端名单不一致造成绕过 */
-export function isRegionRequired(): boolean {
-  return session.authed && session.regionRequired === true
 }
 
 /** 头像保存后立即同步顶栏头像（无需重新登录） */
@@ -163,20 +143,31 @@ export function applyMyAvatar(avatar?: string): void {
   session.avatar = avatar || undefined
 }
 
-/** 地区录入成功后立即解除拦截（无需重新登录） */
-export function markRegionCompleted(): void {
-  session.regionCompleted = true
-  session.regionRequired = false
+/** 登录后检测本人地区资料：未填写时提示一次；不阻断任何功能 */
+export async function maybePromptRegion(): Promise<void> {
+  if (session.regionPromptDismissed || session.regionPromptOpen) return
+  try {
+    const me = await getMyProfile()
+    const complete = Boolean(me?.regionCode || (me?.province && me?.city && me?.district))
+    if (!complete) session.regionPromptOpen = true
+  } catch {
+    // 取不到档案时不提示，避免干扰登录
+  }
 }
 
-/** 刷新后以 /auth/me 为准同步地区状态（路由守卫调用，保证弹窗不漏） */
-export async function refreshRegionStatus(): Promise<void> {
-  if (!hasToken()) return
-  const me = await fetchMe()
-  applyRegionStatus(me)
+/** 关闭提示：仅收起弹窗，不清除会话、不跳页 */
+export function closeRegionPrompt(): void {
+  session.regionPromptOpen = false
+  session.regionPromptDismissed = true
 }
 
-/** 把 /auth/me 的权威信息写入会话（登录恢复与地区状态同步共用） */
+/** 保存成功：收起提示，后续仍可在个人中心修改 */
+export function markRegionPromptSaved(): void {
+  session.regionPromptOpen = false
+  session.regionPromptDismissed = true
+}
+
+/** 把 /auth/me 的权威信息写入会话（刷新页面时校准 token 快照） */
 function applyMe(me: MeResult): void {
   session.authed = true
   session.account = me.account
@@ -187,11 +178,10 @@ function applyMe(me: MeResult): void {
   session.avatar = me.avatar || undefined
   session.tenantId = me.tenantId
   setDataScopeRole(me.role)
-  applyRegionStatus(me)
 }
 
 /** 真实登录：调后端 → 写入会话 → 拉取业务数据 */
-export async function login(account: string, password: string): Promise<{ role: Role; homePath: string; message?: string }> {
+export async function login(account: string, password: string): Promise<{ role: Role; homePath: string }> {
   const result = await apiLogin(account, password)
   session.authed = true
   session.account = result.account
@@ -202,13 +192,11 @@ export async function login(account: string, password: string): Promise<{ role: 
   session.avatar = result.avatar || undefined
   session.tenantId = result.tenantId
   setDataScopeRole(result.role)
-  applyRegionStatus(result)
-  // 未录入地区时业务接口会被后端拦截：不预加载，录入完成后由全局弹窗触发加载
-  if (!isRegionRequired()) await refreshDemo(result.role)
+  await refreshDemo(result.role)
+  void maybePromptRegion()
   return {
     role: result.role,
     homePath: result.homePath || homePathOf(result.role),
-    message: isRegionRequired() ? '请先录入所在地区后再使用系统' : undefined,
   }
 }
 
@@ -218,7 +206,8 @@ export async function restoreSession(): Promise<boolean> {
   try {
     const me = await fetchMe()
     applyMe(me)
-    if (!isRegionRequired()) await refreshDemo(me.role)
+    await refreshDemo(me.role)
+    void maybePromptRegion()
     return true
   } catch {
     clearToken()
@@ -250,9 +239,8 @@ export async function logout(): Promise<void> {
   session.name = undefined
   session.avatar = undefined
   session.tenantId = 'T001'
-  session.regionCompleted = false
-  session.distributedAccount = false
-  session.regionRequired = false
+  session.regionPromptOpen = false
+  session.regionPromptDismissed = false
   setDataScopeRole('leader')
 }
 
@@ -269,10 +257,6 @@ export function installApiEventHandlers(onExpired?: (message: string) => void): 
     clearToken()
     clearDemo()
     session.authed = false
-  })
-  // 后端业务接口返回 4282 时强制接管，避免任何路径绕过地区录入
-  window.addEventListener(API_EVENT.REGION_REQUIRED, () => {
-    session.regionRequired = true
   })
 }
 

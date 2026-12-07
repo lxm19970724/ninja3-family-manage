@@ -37,13 +37,18 @@ const totalImages = computed(() => demo.moments.reduce((sum, m) => sum + imagesO
 function imagesOf(moment: { images?: string[] }): string[] {
   return Array.isArray(moment.images) ? moment.images : []
 }
-function nameOf(memberId: string): string {
-  return demo.members.find((item) => item.id === memberId)?.name
-    ?? getMemberByUid(memberId)?.name
-    ?? memberId
+/** 作者昵称优先用后端 memberName，避免成员未加载时露出 M 开头的内部 ID */
+type MomentAuthor = { memberId: string; memberName?: string; memberAvatar?: string }
+function nameOf(moment: MomentAuthor): string {
+  return moment.memberName
+    || demo.members.find((item) => item.id === moment.memberId)?.name
+    || getMemberByUid(moment.memberId)?.name
+    || moment.memberId
 }
-function avatarOf(memberId: string): string {
-  return demo.members.find((item) => item.id === memberId)?.avatar ?? ''
+function avatarOf(moment: MomentAuthor): string {
+  return moment.memberAvatar
+    || demo.members.find((item) => item.id === moment.memberId)?.avatar
+    || ''
 }
 function timeLabel(time: string): string {
   if (!time) return ''
@@ -212,10 +217,10 @@ onUnmounted(() => {
     <!-- 动态流 -->
     <section class="feed">
       <article v-for="moment in sortedMoments" :key="moment.id" class="moment">
-        <AvatarBubble :name="nameOf(moment.memberId)" :avatar="avatarOf(moment.memberId)" :size="42" />
+        <AvatarBubble :name="nameOf(moment)" :avatar="avatarOf(moment)" :size="42" />
         <div class="moment__body">
           <div class="moment__head">
-            <strong>{{ nameOf(moment.memberId) }}</strong>
+            <strong>{{ nameOf(moment) }}</strong>
             <span>{{ timeLabel(moment.time) }}</span>
           </div>
           <p v-if="moment.content" class="moment__content">{{ moment.content }}</p>
@@ -224,7 +229,7 @@ onUnmounted(() => {
               v-for="(url, index) in imagesOf(moment)"
               :key="url + index"
               :src="url"
-              :alt="`${nameOf(moment.memberId)} 的图片 ${index + 1}`"
+              :alt="`${nameOf(moment)} 的图片 ${index + 1}`"
               loading="lazy"
               @click="openViewer(imagesOf(moment), index)"
             />

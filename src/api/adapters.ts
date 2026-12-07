@@ -234,6 +234,8 @@ export function adaptMoment(raw: Record<string, unknown>): Moment {
   return {
     id: String(raw.id ?? ''),
     memberId: String(raw.memberId ?? ''),
+    memberName: raw.memberName ? String(raw.memberName) : undefined,
+    memberAvatar: raw.memberAvatar ? String(raw.memberAvatar) : undefined,
     content: String(raw.content ?? ''),
     images: (Array.isArray(raw.images) ? raw.images : []) as string[],
     time: fmtTime(raw.time),

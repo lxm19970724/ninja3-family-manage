@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * 登录后强制地区录入弹窗。
- * 触发：非分发平台账号且未录入省 / 市 / 区县（以后端 regionRequired 为准）。
- * 约束：不可关闭、不可点遮罩、不可 ESC、无取消按钮——不录入无法使用系统。
+ * 地区资料补录提示（弱验证，不拦截系统）。
+ * 触发：登录后检测到本人档案未填写省 / 市 / 区县时提示一次。
+ * 约束：可填、可不填；点右上角 × / 遮罩 / ESC / “稍后再说”均可关闭，
+ * 关闭后不影响任何功能，后续可在个人中心补录。
  *
  * 下拉数据来自入库行政区元数据（/api/geo/regions → geoRegionTree），与地图/统计同源；
  * 选中即拿到 6 位 adcode 直写 region_code，不再靠离线树文本反查。
@@ -10,17 +11,15 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { Modal, message } from 'ant-design-vue'
-import { useRouter } from 'vue-router'
 import { getGeoRegionTree, adcodeOf, matchByText, namesOfCode, type GeoRegionNode } from '@/services/geoRegionTree'
 import { getMyProfile } from '@/api/members'
 import { updateMyRegion } from '@/api/profile'
-import { logout, useSession } from '@/stores/session'
+import { useSession } from '@/stores/session'
 import type { Member } from '@/types'
 
 const props = defineProps<{ open: boolean }>()
-const emit = defineEmits<{ (e: 'saved'): void }>()
+const emit = defineEmits<{ (e: 'saved'): void; (e: 'close'): void }>()
 
-const router = useRouter()
 const session = useSession()
 const saving = ref(false)
 const tree = ref<GeoRegionNode[]>([])
@@ -36,15 +35,14 @@ const districts = computed(() => cityNode.value?.children?.map((node) => node.na
 onMounted(async () => {
   tree.value = await getGeoRegionTree()
   try {
-    const me: Member | null = await getMyProfile()
-    if (!me) return
+    const me: Member = await getMyProfile()
     const byCode = namesOfCode(tree.value, me.regionCode ?? '')
     const byText = !byCode && me.province && me.city && me.district
       ? matchByText(tree.value, me.province, me.city, me.district)
       : null
     const matched = byCode ?? byText
     if (matched) Object.assign(form, matched)
-  } catch { /* 取不到档案时保持空白，不影响录入 */ }
+  } catch { /* 取不到档案时保持空白，不影响补录 */ }
 })
 
 function onProvinceChange(): void {
@@ -55,10 +53,9 @@ function onCityChange(): void {
   form.district = ''
 }
 
-/** 退出不是「跳过录入」：仅用于账号异常时离开系统，不提供任何暂存/跳过入口 */
-async function onLogout(): Promise<void> {
-  await logout()
-  await router.replace('/login')
+/** 关闭提示不是注销：仅收起弹窗，用户仍可正常使用系统 */
+function onClose(): void {
+  emit('close')
 }
 
 async function submit(): Promise<void> {
@@ -87,24 +84,25 @@ async function submit(): Promise<void> {
 <template>
   <Modal
     :open="props.open"
-    :closable="false"
-    :mask-closable="false"
-    :keyboard="false"
+    :closable="true"
+    :mask-closable="true"
+    :keyboard="true"
     :footer="null"
     :width="620"
-    class="region-guard"
+    class="region-prompt"
+    @cancel="onClose"
   >
-    <div class="region-guard__body">
-      <div class="region-guard__icon" aria-hidden="true">⌖</div>
-      <h2>请先完善所在地区</h2>
-      <p class="region-guard__lead">
-        家族管理要求：所有成员必须先录入所在省 / 市 / 区县。
+    <div class="region-prompt__body">
+      <div class="region-prompt__icon" aria-hidden="true">⌖</div>
+      <h2>完善所在地区（选填）</h2>
+      <p class="region-prompt__lead">
+        地区信息仅用于地图展示与地区排名，不影响系统使用。可现在填写，也可稍后在个人中心补录。
       </p>
-      <p class="region-guard__account">
+      <p class="region-prompt__account">
         当前账号：{{ session.account }}<span v-if="session.name"> · {{ session.name }}</span>
       </p>
 
-      <div class="region-guard__fields">
+      <div class="region-prompt__fields">
         <label>
           <span>省份</span>
           <select v-model="form.province" @change="onProvinceChange">
@@ -128,17 +126,17 @@ async function submit(): Promise<void> {
         </label>
       </div>
 
-      <a-button type="primary" block size="large" :loading="saving" class="region-guard__submit" @click="submit">
-        保存并进入系统
+      <a-button type="primary" block size="large" :loading="saving" class="region-prompt__submit" @click="submit">
+        保存地区资料
       </a-button>
-      <p class="region-guard__note">地区资料会同步到个人中心，后续可在个人中心修改。</p>
-      <button type="button" class="region-guard__logout" @click="onLogout">账号异常？退出登录</button>
+      <button type="button" class="region-prompt__skip" @click="onClose">稍后再说，去个人中心补录</button>
+      <p class="region-prompt__note">保存后仍可在个人中心随时修改。</p>
     </div>
   </Modal>
 </template>
 
 <style scoped lang="scss">
-.region-guard {
+.region-prompt {
   &__body { padding: 8px 4px 4px; text-align: center; }
   &__icon {
     width: 48px; height: 48px; margin: 0 auto 12px; border-radius: 50%;
@@ -159,11 +157,11 @@ async function submit(): Promise<void> {
     }
   }
   &__submit { height: 44px; }
-  &__note { margin: 12px 0 0; font-size: 12px; color: #9aa3b3; }
-  &__logout {
+  &__skip {
     margin: 14px auto 0; padding: 0; border: 0; background: transparent;
-    font-size: 12px; color: #8b95a7; cursor: pointer; text-decoration: underline;
-    &:hover { color: #2f6fed; }
+    font-size: 13px; color: #2f6fed; cursor: pointer; text-decoration: underline;
+    &:hover { color: #1a52b8; }
   }
+  &__note { margin: 12px 0 0; font-size: 12px; color: #9aa3b3; }
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 成员空间 · 个人中心（原「个人资料」）：头像编辑 + 资料展示 + 地区补录 */
+/** 成员空间 · 个人中心（原「个人资料」）：头像编辑 + 资料展示 + 地区信息（选填） */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -139,7 +139,7 @@ function orDash(value: string | number | null): string {
 
 <template>
   <main class="my-profile">
-    <PageHeader title="个人中心" subtitle="头像、账号信息与地区补录 · UID 全程字符串" eyebrow="MY CENTER" />
+    <PageHeader title="个人中心" subtitle="头像、账号信息与地区信息（选填） · UID 全程字符串" eyebrow="MY CENTER" />
 
     <section class="profile-grid">
       <article class="profile-card">
@@ -205,8 +205,8 @@ function orDash(value: string | number | null): string {
       </article>
 
       <article class="region-card">
-        <h2>地区补录</h2>
-        <p class="region-card__hint">原 Excel 无地区字段；请选择省 / 市 / 区县三级，数据来自系统入库行政区（与地图统计同源）。</p>
+        <h2>地区信息（选填）</h2>
+        <p class="region-card__hint">地区不影响系统使用；如需在地图与地区排名中展示，请选择省 / 市 / 区县三级，数据来自系统入库行政区。</p>
         <div class="region-card__form">
           <label>省份
             <select v-model="form.province" @change="onProvinceChange">
@@ -230,7 +230,7 @@ function orDash(value: string | number | null): string {
         </div>
         <div class="region-card__current">
           <p class="region-card__label">当前地区</p>
-          <p>{{ [me?.province, me?.city, me?.district].filter(Boolean).join(' / ') || '—（尚未补录）' }}</p>
+          <p>{{ [me?.province, me?.city, me?.district].filter(Boolean).join(' / ') || '—（未填写）' }}</p>
         </div>
       </article>
     </section>

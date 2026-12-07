@@ -15,8 +15,6 @@ export function getRegionTree(): Promise<RegionNode[]> {
 
 export interface RegionUpdateResult {
   ok: boolean
-  regionCompleted: boolean
-  regionRequired: boolean
   message?: string
 }
 

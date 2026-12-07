@@ -257,6 +257,9 @@ export interface Comment { name: string; text: string }
 export interface Moment {
   id: string
   memberId: string
+  /** 作者昵称 / 头像：后端从成员表填充，避免只拿到 M 开头的内部 ID */
+  memberName?: string
+  memberAvatar?: string
   content: string
   images: string[]
   time: string
@@ -419,12 +422,10 @@ export interface AppSession {
   avatar?: string
   tenantId: string
   account: string
-  /** 省 / 市 / 区县三级是否已录入完整（后端权威判定） */
-  regionCompleted: boolean
-  /** 是否为分发平台分发的账号（豁免地区强制录入） */
-  distributedAccount: boolean
-  /** 是否必须录入地区后才能使用系统（后端权威判定） */
-  regionRequired: boolean
+  /** 地区资料补录提示是否显示（弱验证，可关闭） */
+  regionPromptOpen: boolean
+  /** 本次会话是否已关闭提示，避免重复弹出 */
+  regionPromptDismissed: boolean
 }
 
 export interface MenuItem { id: PageId; name: string; icon: string; badge?: 'approval' | 'pending' | 'myPending' | 'content' }

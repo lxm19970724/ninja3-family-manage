@@ -12,7 +12,6 @@ import { getMyProfile } from '@/api/members'
 import { getMyLedger } from '@/api/points'
 import { getMyApplyItems, uploadApplicationImage } from '@/api/pointApply'
 import { adaptMember, fmtTime } from '@/api/adapters'
-import { ApiError } from '@/api/http'
 import { apply } from '@/services/pointApply'
 import { submitLedgerAppeal } from '@/services/points'
 import { loadMyDeductions, appealDeduction } from '@/services/pointDeduct'
@@ -77,16 +76,14 @@ function removeImage(key: string): void {
   applyImages.value = applyImages.value.filter((img) => img.key !== key)
 }
 
-/** 直接读成员端加分项接口，区分「地区未录入」与「暂无加分项」两种禁用原因 */
+/** 直接读成员端加分项接口；无可用项时给出明确原因 */
 async function loadApplyItems(): Promise<void> {
   try {
     applyItems.value = await getMyApplyItems()
     applyBlockedReason.value = applyItems.value.length ? '' : '家族尚未配置可用的加分项，请联系管理端在「积分规则」中添加。'
-  } catch (e) {
+  } catch {
     applyItems.value = []
-    applyBlockedReason.value = e instanceof ApiError && e.code === 4282
-      ? '请先录入所在地区后再申请加分。'
-      : '加分项加载失败，请稍后重试。'
+    applyBlockedReason.value = '加分项加载失败，请稍后重试。'
   }
 }
 
@@ -190,7 +187,7 @@ async function submitApply(): Promise<void> {
 
 onMounted(() => { void loadMyProfile(); void loadLedger(); void loadApplyItems(); void loadDeductions() })
 
-/** 本人档案：成员端不加载 members 列表，必须用 /me 直取真实积分（在地区拦截白名单内） */
+/** 本人档案：成员端不加载 members 列表，必须用 /me 直取真实积分 */
 const myProfile = ref<Member | null>(null)
 async function loadMyProfile(): Promise<void> {
   try {

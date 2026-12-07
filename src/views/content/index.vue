@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 公告与动态（画板 08）：发布、置顶、动态审核、发布趋势与重大变更自动公告 */
+/** 公告与动态（画板 08）：发布、置顶、动态审核与发布趋势 */
 import { computed, reactive, ref } from 'vue'
 import { Tabs, TabPane, Switch, message } from 'ant-design-vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -7,12 +7,16 @@ import BarChart from '@/components/BarChart.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import AvatarBubble from '@/components/AvatarBubble.vue'
 import { useDemo } from '@/stores/demo'
-import { autoAnnounce, publishAnnouncement, reviewMoment, togglePinned } from '@/services/content'
-import { getMemberByUid } from '@/constants/memberLookup'
+import { publishAnnouncement, reviewMoment, togglePinned } from '@/services/content'
+import { getMemberById } from '@/constants/memberLookup'
+import type { Moment } from '@/types'
 
 const demo = useDemo()
 const tab = ref('notice')
 const form = reactive({ title: '', content: '', pinned: false })
+const processingId = ref('')
+/** 后端隐藏动态时在正文前追加的占位前缀；展示时清理重复前缀，只保留一个状态标签 */
+const HIDDEN_PREFIX = '[已隐藏]'
 
 const trend = computed(() => Array.from({ length: 7 }, (_, index) => {
   const day = String(8 + index).padStart(2, '0')
@@ -35,24 +39,41 @@ async function pin(id: string): Promise<void> {
   else message.error('当前角色无权置顶公告')
 }
 
-async function moderate(id: string, approve: boolean): Promise<void> {
-  if (await reviewMoment(id, approve)) message.success(approve ? '动态已通过' : '动态已隐藏')
-  else message.error('当前角色无权审核动态')
+/** 作者昵称优先用后端 memberName，避免成员未加载时露出 M 开头的内部 ID */
+function nameOf(moment: Moment): string {
+  const member = getMemberById(moment.memberId)
+  return moment.memberName || member?.nameDisplay || member?.name || moment.memberId
+}
+function avatarOf(moment: Moment): string {
+  return moment.memberAvatar || getMemberById(moment.memberId)?.avatar || ''
+}
+function isHidden(moment: Moment): boolean {
+  return moment.content.startsWith(HIDDEN_PREFIX)
+}
+/** 清理后端多次隐藏累积的 [已隐藏] 前缀，避免正文里出现一串占位符 */
+function visibleContent(moment: Moment): string {
+  let text = moment.content.trim()
+  while (text.startsWith(HIDDEN_PREFIX)) text = text.slice(HIDDEN_PREFIX.length).trim()
+  return text || '（内容已隐藏）'
 }
 
-async function demoAutoAnnounce(): Promise<void> {
-  await autoAnnounce('重大变更示例', '由管理员手动触发的自动公告演示，正式流程由任命/结算服务自动调用。')
-  message.success('已生成一条自动公告')
+/** 后端 moderate(approved=false) 才是隐藏；approved=true 是点赞，不是恢复，故这里只提供隐藏 */
+async function hideMoment(id: string): Promise<void> {
+  const item = demo.moments.find((moment) => moment.id === id)
+  if (!item || isHidden(item)) return
+  processingId.value = id
+  try {
+    const ok = await reviewMoment(id, false)
+    message[ok ? 'success' : 'error'](ok ? '动态已隐藏，正文与配图不再展示' : '当前角色无权隐藏动态或操作失败')
+  } finally {
+    processingId.value = ''
+  }
 }
 </script>
 
 <template>
   <main class="content">
-    <PageHeader title="公告与动态" subtitle="公告发布、动态审核与发布趋势" eyebrow="CONTENT">
-      <template #actions>
-        <button type="button" class="content__btn" @click="demoAutoAnnounce">生成重大变更公告</button>
-      </template>
-    </PageHeader>
+    <PageHeader title="公告与动态" subtitle="公告发布、动态审核与发布趋势" eyebrow="CONTENT" />
 
     <section class="content__panel">
       <Tabs v-model:activeKey="tab">
@@ -80,20 +101,32 @@ async function demoAutoAnnounce(): Promise<void> {
         </TabPane>
 
         <TabPane key="moment" tab="动态审核">
+          <p class="content__note">隐藏后成员端仅显示占位提示，配图同步清除；此操作不可一键恢复。</p>
           <article v-for="moment in demo.moments" :key="moment.id" class="content__item">
             <div class="content__moment-head">
-              <AvatarBubble :name="getMemberByUid(moment.memberId)?.nameDisplay ?? moment.memberId" :size="26" />
-              <strong>{{ getMemberByUid(moment.memberId)?.nameDisplay ?? moment.memberId }}</strong>
+              <AvatarBubble :name="nameOf(moment)" :avatar="avatarOf(moment)" :size="26" />
+              <strong>{{ nameOf(moment) }}</strong>
+              <StatusTag
+                :value="isHidden(moment) ? 'hidden' : 'visible'"
+                :label="isHidden(moment) ? '已隐藏' : '展示中'"
+                :tone="isHidden(moment) ? 'gray' : 'green'"
+              />
               <span>{{ moment.time }}</span>
             </div>
-            <p v-if="moment.content">{{ moment.content }}</p>
+            <p>{{ visibleContent(moment) }}</p>
             <div v-if="moment.images?.length" class="content__moment-images">
-              <img v-for="(url, index) in moment.images" :key="url + index" :src="url" :alt="`动态图片 ${index + 1}`" />
+              <img v-for="(url, index) in moment.images" :key="url + index" :src="url" :alt="`${nameOf(moment)} 的图片 ${index + 1}`" />
             </div>
             <div class="content__meta">
               <span>♡ {{ moment.likes }} · 评论 {{ moment.comments.length }}</span>
-              <button type="button" @click="moderate(moment.id, true)">通过</button>
-              <button type="button" @click="moderate(moment.id, false)">隐藏</button>
+              <button
+                type="button"
+                class="is-danger"
+                :disabled="isHidden(moment) || processingId === moment.id"
+                @click="hideMoment(moment.id)"
+              >
+                {{ isHidden(moment) ? '已隐藏' : (processingId === moment.id ? '处理中…' : '隐藏') }}
+              </button>
             </div>
           </article>
         </TabPane>
@@ -119,7 +152,11 @@ async function demoAutoAnnounce(): Promise<void> {
   &__pin { @include _mixins.flex-center; gap: _tokens.$sp-2; font-size: 12px; color: _tokens.$text-secondary; }
   &__list { display: grid; gap: _tokens.$sp-3; }
   &__item { padding: _tokens.$sp-4; border: 1px solid _tokens.$border-color; border-radius: _tokens.$radius-md; > div:first-child { @include _mixins.flex-center; justify-content: flex-start; gap: _tokens.$sp-2; } p { margin: _tokens.$sp-2 0; color: _tokens.$text-secondary; font-size: 12px; line-height: 1.7; } }
-  &__meta { @include _mixins.flex-between; font-size: 11px; color: _tokens.$text-muted; button { color: _tokens.$brand-purple; } }
+  &__meta {
+    @include _mixins.flex-between; font-size: 11px; color: _tokens.$text-muted;
+    button { color: _tokens.$brand-purple; }
+    button.is-danger { color: _tokens.$brand-coral; &:disabled { opacity: .5; cursor: not-allowed; } }
+  }
   &__moment-head { @include _mixins.flex-center; justify-content: flex-start !important; gap: _tokens.$sp-2; strong { font-size: 12px; } span { color: _tokens.$text-muted; font-size: 10px; } }
   &__moment-images { display: flex; flex-wrap: wrap; gap: _tokens.$sp-2; margin: _tokens.$sp-2 0; img { width: 64px; height: 64px; object-fit: cover; border-radius: _tokens.$radius-sm; border: 1px solid _tokens.$border-color; } }
   &__note { margin-top: _tokens.$sp-4; color: _tokens.$text-muted; font-size: 11px; }
